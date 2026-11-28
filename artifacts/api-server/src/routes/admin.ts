@@ -1667,6 +1667,30 @@ router.post("/admin/listings/category-audits/:id/reject",requireAdmin,async(req,
  if(!result.rows.length){res.status(409).json({error:"Completed audit required"});return;}res.json({updated:true});
  }catch(err){logger.error({err},"Audit rejection failed");res.status(400).json({error:"Could not reject suggestions"});}
 });
+router.post("/admin/listings/category-audits/:id/rollback",requireAdmin,async(req,res)=>{
+ const jobId=req.params.id;
+ if(req.body?.confirm!==true){res.status(400).json({error:"Explicit rollback confirmation required"});return;}
+ try{
+ await db.execute(sql`CREATE TABLE IF NOT EXISTS category_audit_changes(job_id uuid NOT NULL,listing_id integer NOT NULL,before_data jsonb NOT NULL,after_data jsonb NOT NULL,applied_at timestamptz NOT NULL DEFAULT now(),undone_at timestamptz,PRIMARY KEY(job_id,listing_id))`);
+ const result=await db.transaction(async tx=>{
+  const job=await tx.execute(sql`SELECT id FROM category_audit_jobs WHERE id=${jobId}::uuid AND status='completed' FOR UPDATE`);
+  if(!job.rows.length)throw Error("Completed audit required");
+  const changes=await tx.execute(sql`SELECT * FROM category_audit_changes WHERE job_id=${jobId}::uuid AND undone_at IS NULL ORDER BY listing_id FOR UPDATE`);
+  const restored:number[]=[],skipped:number[]=[];
+  for(const change of changes.rows){
+   const id=Number(change.listing_id),before=change.before_data as any,after=change.after_data as any;
+   const updated=await tx.execute(sql`UPDATE listings SET category=${before.category},subcategory=${before.subcategory},subsubcategory=NULLIF(${before.thirdSlug},''),specifications=(COALESCE(NULLIF(specifications::text,'')::jsonb,'{}'::jsonb)-'admin_category_review_approved_at'-'admin_category_audit_id') || jsonb_build_object('admin_third_level_slug',${before.thirdSlug}::text),updated_at=now() WHERE id=${id} AND category=${after.category} AND subcategory IS NOT DISTINCT FROM ${after.subcategory}::text AND COALESCE(subsubcategory,NULLIF(specifications::text,'')::jsonb->>'admin_third_level_slug','')=${after.thirdSlug} AND updated_at<=${change.applied_at}::timestamptz AND NULLIF(specifications::text,'')::jsonb->>'admin_category_audit_id'=${jobId} RETURNING id`);
+   if(!updated.rows.length){skipped.push(id);continue;}
+   restored.push(id);
+   await tx.execute(sql`UPDATE category_audit_changes SET undone_at=now() WHERE job_id=${jobId}::uuid AND listing_id=${id}`);
+  }
+  await tx.execute(sql`UPDATE category_audit_jobs SET results=(SELECT COALESCE(jsonb_agg(CASE WHEN c.undone_at IS NOT NULL THEN item || jsonb_build_object('approved',false,'approvedAt',NULL,'category',c.before_data->'category','subcategory',c.before_data->'subcategory','currentThird',c.before_data->'thirdSlug','rolledBack',true) ELSE item END ORDER BY ord),'[]'::jsonb) FROM jsonb_array_elements(results) WITH ORDINALITY e(item,ord) LEFT JOIN category_audit_changes c ON c.job_id=${jobId}::uuid AND c.listing_id=(item->>'id')::int),updated_at=now() WHERE id=${jobId}::uuid`);
+  return {restored,skipped};
+ });
+ await recordAdminAudit({req,category:"listings",action:"listings.category-audit-rollback",targetType:"category-audit",targetId:jobId,summary:"Rolled back category audit",after:result});
+ res.json(result);
+ }catch(err){logger.error({err},"Category rollback failed");res.status(400).json({error:err instanceof Error?err.message:"Rollback failed"});}
+});
 router.patch("/admin/listings/:id/category-review",async(req,res)=>{
  const id=Number(req.params.id),{category,subcategory,thirdSlug,enableThird}=req.body||{};
  if(!Number.isSafeInteger(id)||id<1||typeof category!=="string"||typeof subcategory!=="string"||!Object.hasOwn(ADMIN_LISTING_CATEGORIES,category)||typeof thirdSlug!=="string"||typeof enableThird!=="boolean"){res.status(400).json({error:"Invalid category update"});return;}
@@ -1696,7 +1720,7 @@ router.patch("/admin/listings/:id/category-review",async(req,res)=>{
     if(row.category!==expected.category||String(row.subcategory||"")!==String(expected.subcategory||"")||String(row.subsubcategory||(spec as any).admin_third_level_slug||"")!==String(expected.thirdSlug||""))throw Error("Category changed since scan; rescan before applying");
    }
    if(auditId)await tx.execute(sql`CREATE TABLE IF NOT EXISTS category_audit_changes(job_id uuid NOT NULL,listing_id integer NOT NULL,before_data jsonb NOT NULL,after_data jsonb NOT NULL,applied_at timestamptz NOT NULL DEFAULT now(),undone_at timestamptz,PRIMARY KEY(job_id,listing_id))`);
-   const result=await tx.execute(sql`UPDATE listings SET category=${category},subcategory=${subcategory},subsubcategory=NULLIF(${thirdSlug}, ''),specifications=jsonb_set(jsonb_set(COALESCE(NULLIF(specifications::text,'')::jsonb,'{}'::jsonb),'{admin_third_level_slug}',to_jsonb(${thirdSlug}::text),true),'{admin_category_review_approved_at}',to_jsonb(NOW()::text),true),updated_at=NOW() WHERE id=${id} RETURNING id`);
+   const result=await tx.execute(sql`UPDATE listings SET category=${category},subcategory=${subcategory},subsubcategory=NULLIF(${thirdSlug}, ''),specifications=jsonb_set(jsonb_set(COALESCE(NULLIF(specifications::text,'')::jsonb,'{}'::jsonb),'{admin_third_level_slug}',to_jsonb(${thirdSlug}::text),true),'{admin_category_review_approved_at}',to_jsonb(NOW()::text),true) || jsonb_build_object('admin_category_audit_id',${auditId||null}::text),updated_at=NOW() WHERE id=${id} RETURNING id`);
    if(!result.rows.length)throw Error("Listing not found");
    if(auditId)await tx.execute(sql`INSERT INTO category_audit_changes(job_id,listing_id,before_data,after_data) VALUES(${auditId}::uuid,${id},${JSON.stringify(expected)}::jsonb,${JSON.stringify({category,subcategory,thirdSlug})}::jsonb) ON CONFLICT(job_id,listing_id) DO UPDATE SET after_data=EXCLUDED.after_data,applied_at=now(),undone_at=NULL`);
    if(auditId)await tx.execute(sql`UPDATE category_audit_jobs SET results=(SELECT jsonb_agg(CASE WHEN (item->>'id')::int=${id} THEN item || jsonb_build_object('approved',true,'approvedAt',now(),'category',${category}::text,'subcategory',${subcategory}::text,'currentThird',${thirdSlug}::text,'suggestedCategory',${category}::text,'suggestedSubcategory',${subcategory}::text,'suggestedThird',${thirdSlug}::text) ELSE item END ORDER BY ord) FROM jsonb_array_elements(results) WITH ORDINALITY AS e(item,ord)),updated_at=now() WHERE id=${auditId}::uuid AND status='completed'`);
