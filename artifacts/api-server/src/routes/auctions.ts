@@ -153,7 +153,16 @@ router.get("/auctions/:id", async (req, res) => {
   const refreshed = await db.execute(sql`SELECT * FROM auctions WHERE id = ${id}`);
   const a = refreshed.rows[0] as Record<string, unknown>;
   const bidsRes = await db.execute(sql`SELECT * FROM bids WHERE auction_id = ${id} ORDER BY created_at DESC LIMIT 30`);
-  res.json({ ...publicAuction(a), bids: bidsRes.rows.map(b => publicBid(b as Record<string, unknown>)) });
+  let supplierReviewSummary: unknown=null;
+  let supplierReviews: unknown[]=[];
+  try{
+    const source=(await db.execute(sql`SELECT listing_id FROM listing_sale_conversions WHERE kind='auction' AND sale_id=${req.params.id} LIMIT 1`)).rows[0];
+    if(source){
+      supplierReviewSummary=(await db.execute(sql`SELECT s.rating,s.review_count FROM supplier_review_listing_links l JOIN supplier_review_summaries s USING(provider,external_product_id) WHERE l.listing_id=${source.listing_id} AND l.provider='aliexpress'`)).rows[0]??null;
+      supplierReviews=(await db.execute(sql`SELECT r.id::text,r.rating,r.review_text,r.variation_label,r.reviewed_at FROM supplier_review_listing_links l JOIN supplier_reviews r USING(provider,external_product_id) WHERE l.listing_id=${source.listing_id} AND l.provider='aliexpress' AND r.publication_allowed AND r.moderation_status='approved' ORDER BY r.reviewed_at DESC NULLS LAST,r.id DESC LIMIT 50`)).rows;
+    }
+  }catch{/* Optional review data must not block sale detail. */}
+  res.json({supplierReviewSummary,supplierReviews, ...publicAuction(a), bids: bidsRes.rows.map(b => publicBid(b as Record<string, unknown>)) });
 });
 
 router.post("/auctions", async (req, res) => {
