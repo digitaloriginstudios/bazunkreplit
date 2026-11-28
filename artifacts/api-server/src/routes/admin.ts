@@ -237,6 +237,18 @@ router.post("/admin/supplier-reviews/refresh-summary",async(req,res)=>{
  });res.json(result);}catch{res.status(502).json({error:"Unable to refresh supplier rating summary"});}
 });
 
+
+router.get("/admin/supplier-reviews/moderation",async(req,res)=>{
+ const status=String(req.query.status??"pending");
+ if(!["pending","approved","hidden"].includes(status)){res.status(400).json({error:"Invalid status"});return;}
+ try{const rows=await db.execute(sql`SELECT id::text,external_product_id,rating,review_text,reviewed_at,variation_label,publication_allowed,moderation_status FROM supplier_reviews WHERE moderation_status=${status} ORDER BY id DESC LIMIT 100`);res.json({reviews:rows.rows});}catch{res.status(500).json({error:"Unable to load moderation queue"});}
+});
+router.patch("/admin/supplier-reviews/moderation/:id",async(req,res)=>{
+ const id=String(req.params.id),status=req.body?.status;
+ if(!/^[1-9][0-9]{0,17}$/.test(id)||!["approved","hidden","pending"].includes(status)){res.status(400).json({error:"Invalid moderation action"});return;}
+ try{const rows=await db.execute(sql`UPDATE supplier_reviews SET moderation_status=${status} WHERE id=${id}::bigint AND (${status}<>'approved' OR publication_allowed=true) RETURNING id::text`);if(!rows.rows.length){res.status(409).json({error:"Review unavailable or publication permission missing"});return;}res.json({ok:true});}catch{res.status(500).json({error:"Unable to update review"});}
+});
+
 router.get("/admin/supplier-reviews", async (_req,res)=>{
   try {
     const counts=await db.execute(sql`SELECT (SELECT count(*)::int FROM supplier_reviews) AS reviews,(SELECT count(*)::int FROM supplier_review_summaries) AS summaries,(SELECT count(*)::int FROM supplier_review_listing_links) AS linked_listings,(SELECT count(*)::int FROM supplier_review_jobs WHERE status='queued') AS queued,(SELECT count(*)::int FROM supplier_review_jobs WHERE status='failed') AS failed`);
