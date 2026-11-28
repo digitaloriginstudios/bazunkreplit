@@ -1,3 +1,4 @@
+import { SocialRolloutControls } from "./SocialRolloutControls";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "wouter";
 import { AdminLayout } from "./AdminLayout";
@@ -54,7 +55,8 @@ type Signal = {
   status: string | null;
   createdAt: string;
 };
-type Panel = "overview" | "profiles" | "copyright" | "commissions" | "media";
+type Panel =
+  "overview" | "content" | "profiles" | "copyright" | "commissions" | "media";
 type Request = <T>(
   path?: string,
   method?: string,
@@ -64,6 +66,7 @@ type Request = <T>(
 
 const panels = [
   ["overview", "Overview"],
+  ["content", "Content"],
   ["profiles", "Profile reports"],
   ["copyright", "Copyright"],
   ["commissions", "Commission signals"],
@@ -242,22 +245,138 @@ function OpsOverview({ request }: { request: Request }) {
               </Link>
             </div>
           </section>
-          <section className={panel}>
-            <h2 className="font-bold">Social feature flags</h2>
-            <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
-              {data.flags.map((flag) => (
-                <li
-                  className="flex justify-between gap-2 text-sm"
-                  key={flag.key}
-                >
-                  {flag.label}
-                  <strong>{flag.enabled ? "On" : "Off"}</strong>
-                </li>
-              ))}
-            </ul>
-          </section>
+          <SocialRolloutControls flags={data.flags} />
         </>
       )}
+    </section>
+  );
+}
+
+const contentKinds = [
+  ["posts", "Feed posts"],
+  ["shorts", "Shorts and unboxings"],
+  ["stories", "Stories"],
+  ["polls", "Polls"],
+  ["collections", "Public collections"],
+  ["creatorPosts", "Creator posts"],
+  ["creators", "Creator storefronts"],
+] as const;
+type ContentKind = (typeof contentKinds)[number][0];
+type ContentRow = {
+  id: string;
+  title: string;
+  status: string;
+  createdAt: string;
+  username: string;
+};
+
+function contentLink(kind: ContentKind, id: string) {
+  const links: Partial<Record<ContentKind, string>> = {
+    posts: "/social?post=",
+    shorts: "/social/shorts?video=",
+    stories: "/social?story=",
+    polls: "/social/polls/",
+    collections: "/collections/",
+    creators: "/creators/",
+  };
+  return links[kind] ? links[kind] + encodeURIComponent(id) : null;
+}
+
+function ContentInventory({ request }: { request: Request }) {
+  const [kind, setKind] = useState<ContentKind>("posts");
+  const [input, setInput] = useState("");
+  const [username, setUsername] = useState("");
+  const [page, setPage] = useState(0);
+  const { data, error, busy } = useLoaded<{
+    items: ContentRow[];
+    next: number | null;
+  }>(
+    request,
+    `/content?kind=${kind}&page=${page}&username=${encodeURIComponent(username)}`,
+  );
+  return (
+    <section className="space-y-3">
+      <h2 className="text-xl font-bold">Content inventory</h2>
+      <form
+        className="flex flex-wrap items-end gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setPage(0);
+          setUsername(input.trim().replace(/^@/, ""));
+        }}
+      >
+        <label className="min-w-40 flex-1 text-sm">
+          Content type
+          <select
+            className={activityField}
+            value={kind}
+            onChange={(event) => {
+              setPage(0);
+              setKind(event.target.value as ContentKind);
+            }}
+          >
+            {contentKinds.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="min-w-40 flex-1 text-sm">
+          Creator username
+          <input
+            className={activityField}
+            value={input}
+            maxLength={25}
+            onChange={(event) => setInput(event.target.value)}
+          />
+        </label>
+        <button className={activityButton}>Apply filter</button>
+      </form>
+      <LoadState error={error} busy={busy} />
+      {data && !data.items.length && <p>No content matches this filter.</p>}
+      <ul className="grid gap-3 sm:grid-cols-2">
+        {data?.items.map((item) => {
+          const href = contentLink(kind, item.id);
+          return (
+            <li className={panel} key={item.id}>
+              <p className="break-words font-bold">
+                {item.title || "@" + item.username}
+              </p>
+              <p className="text-sm">
+                @{item.username} · {item.status} ·{" "}
+                {new Date(item.createdAt).toLocaleDateString()}
+              </p>
+              <p className="break-all text-sm">ID {item.id}</p>
+              {href && (
+                <Link className="text-sm underline" href={href}>
+                  Open on storefront
+                </Link>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <div className="flex gap-2">
+        {page > 0 && (
+          <button
+            className={activityButton}
+            disabled={busy}
+            onClick={() => setPage(page - 1)}
+          >
+            Previous page
+          </button>
+        )}
+        {data?.next != null && (
+          <button
+            className={activityButton}
+            disabled={busy}
+            onClick={() => setPage(data.next!)}
+          >
+            Next page
+          </button>
+        )}
+      </div>
     </section>
   );
 }
@@ -514,6 +633,7 @@ export function AdminSocialOpsPage() {
           ))}
         </nav>
         {selected === "overview" && <OpsOverview request={request} />}
+        {selected === "content" && <ContentInventory request={request} />}
         {selected === "profiles" && <ProfileQueue request={request} />}
         {selected === "copyright" && <CopyrightQueue request={request} />}
         {selected === "commissions" && <CommissionQueue request={request} />}

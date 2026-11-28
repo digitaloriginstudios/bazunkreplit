@@ -1,3 +1,4 @@
+import { SocialNavigation } from "@/components/SocialNavigation";
 import { useFeature } from "@/components/FeatureGate";
 import { useSeoMetadata } from "@/hooks/useSeoMetadata";
 import { useAuth } from "@clerk/react";
@@ -674,24 +675,12 @@ export function CreatorsPage({ studio = false }: { studio?: boolean }) {
     <>
       <Navbar />
       <main className="mx-auto min-h-[65vh] max-w-3xl space-y-4 px-4 py-10">
-        <nav
-          className="flex flex-wrap items-center gap-3"
-          aria-label="Creator navigation"
-        >
-          <Link className="text-sm font-semibold underline" href="/social">
-            Bazunk Social
+        <SocialNavigation />
+        {!studio && (
+          <Link className={activityButton} href="/creators/studio">
+            Creator Studio
           </Link>
-          {studio || slug ? (
-            <Link className={activityButton} href="/creators">
-              Shop My Style
-            </Link>
-          ) : null}
-          {!studio && (
-            <Link className={activityButton} href="/creators/studio">
-              Creator Studio
-            </Link>
-          )}
-        </nav>
+        )}
         {!studio ? (
           <CreatorFeed
             key={`${userId ?? "guest"}:${slug ?? "all"}`}

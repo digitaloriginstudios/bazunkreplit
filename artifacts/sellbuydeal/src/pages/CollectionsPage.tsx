@@ -1,3 +1,4 @@
+import { SocialNavigation } from "@/components/SocialNavigation";
 import { useAuth } from "@clerk/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "wouter";
@@ -100,6 +101,7 @@ function CollectionDirectory() {
     <>
       <Navbar />
       <main className={layout}>
+        <SocialNavigation />
         <header className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="text-3xl font-black">Collections</h1>
           {isSignedIn && profiles && (
@@ -310,6 +312,7 @@ function CollectionDetailView({ slug }: { slug: string }) {
     <>
       <Navbar />
       <main className={layout}>
+        <SocialNavigation />
         <Link href="/collections" className="text-sm font-semibold underline">
           All collections
         </Link>
@@ -540,6 +543,7 @@ export function CollectionJoinPage() {
     <>
       <Navbar />
       <main className={layout}>
+        <SocialNavigation />
         <h1 className="text-3xl font-black">Wishlist invitation</h1>
         {!token ? (
           <p>Open a wishlist invitation link to join.</p>

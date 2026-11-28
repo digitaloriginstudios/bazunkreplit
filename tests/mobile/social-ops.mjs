@@ -39,6 +39,28 @@ try {
           json: { reference: "f72baf5a-5811-47b3-9c42-d39f1279e188" },
         });
       }
+      if (url.pathname === "/api/settings/public")
+        return route.fulfill({
+          json: {
+            feature_social: "true",
+            feature_social_shorts: "false",
+            feature_social_discovery: "true",
+            feature_social_collections: "true",
+          },
+        });
+      if (url.pathname === "/api/admin/feature-toggles/meta")
+        return route.fulfill({
+          json: { environment: "staging", readOnly: false },
+        });
+      if (url.pathname === "/api/admin/feature-flags/social") {
+        assert.deepEqual(request.postDataJSON(), {
+          environment: "staging",
+          expectedEnabled: false,
+          enabled: true,
+          reason: "Enable the staged feature.",
+        });
+        return route.fulfill({ json: { enabled: true } });
+      }
       if (url.pathname.startsWith("/api" + ops)) {
         assert.equal(request.headers().authorization, "Bearer fixture-admin");
         if (
@@ -62,6 +84,21 @@ try {
                       createdAt: "2026-11-28T00:00:00Z",
                     },
                   ],
+              next: null,
+            },
+          });
+        if (url.pathname.endsWith("/content"))
+          return route.fulfill({
+            json: {
+              items: [
+                {
+                  id: "42",
+                  title: "A product tip",
+                  status: "published",
+                  createdAt: "2026-11-28T00:00:00Z",
+                  username: "creator",
+                },
+              ],
               next: null,
             },
           });
@@ -89,7 +126,7 @@ try {
               weeklyPlays: 0,
               activePlacements: 0,
             },
-            flags: [],
+            flags: [{ key: "social", label: "Bazunk Social", enabled: false }],
           },
         });
       }
@@ -136,6 +173,17 @@ try {
     await page
       .getByRole("heading", { name: "Bazunk Social operations", exact: true })
       .waitFor();
+    await page.getByRole("button", { name: "Turn Bazunk Social on" }).click();
+    await page
+      .getByRole("textbox", { name: "Reason" })
+      .fill("Enable the staged feature.");
+    await page.getByRole("button", { name: "Confirm change" }).click();
+    await page.getByText("Bazunk Social turned on in staging.").waitFor();
+    await page
+      .getByRole("navigation", { name: "Social operations sections" })
+      .getByRole("button", { name: "Content", exact: true })
+      .click();
+    await page.getByText("A product tip").waitFor();
     await page
       .getByRole("button", { name: "Profile reports", exact: true })
       .click();
@@ -154,6 +202,29 @@ try {
       await operationPanel.evaluate(
         (node) => node.scrollWidth <= node.clientWidth + 1,
       ),
+      true,
+    );
+    await page.goto(origin + "/social", { waitUntil: "domcontentloaded" });
+    const nav = page.getByRole("navigation", {
+      name: "Bazunk Social navigation",
+    });
+    await nav.getByRole("link", { name: "Feed" }).waitFor();
+    assert.equal(
+      await nav
+        .getByRole("link", { name: "Feed" })
+        .getAttribute("aria-current"),
+      "page",
+    );
+    assert.equal(await nav.getByRole("link", { name: "Shorts" }).count(), 0);
+    await nav.getByRole("link", { name: "Discover" }).click();
+    assert.equal(
+      await nav
+        .getByRole("link", { name: "Discover" })
+        .getAttribute("aria-current"),
+      "page",
+    );
+    assert.equal(
+      await nav.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
       true,
     );
     console.log(

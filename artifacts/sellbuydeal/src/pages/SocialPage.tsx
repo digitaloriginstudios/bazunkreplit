@@ -1,3 +1,4 @@
+import { SocialNavigation } from "@/components/SocialNavigation";
 import { SellerStories } from "@/components/SellerStories";
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@clerk/react";
@@ -88,77 +89,84 @@ function SocialProfileForm() {
           relationshipVersion={relationshipVersion}
         />
       )}
-      <section className="rounded-2xl border bg-card p-5 sm:p-7">
-        <h2 className="mb-4 text-xl font-bold">Your social profile</h2>
-        {error && (
-          <p className="mb-3 text-red-600" role="alert">
-            {error}
-          </p>
-        )}
-        {!ready && !error && <p role="status">Loading profile…</p>}
-        {ready && (
-          <form onSubmit={save} className="space-y-4">
-            <fieldset disabled={saving} className="space-y-4">
-              <label className="block font-medium">
-                Username
-                <input
-                  className={fieldClass}
-                  required
-                  minLength={3}
-                  maxLength={24}
-                  pattern="[A-Za-z0-9_]{3,24}"
-                  autoComplete="off"
-                  aria-describedby="social-username-hint"
-                  value={profile.username}
-                  onChange={(e) => {
-                    setSaved(false);
-                    setProfile({ ...profile, username: e.target.value });
-                  }}
-                />
-                <span
-                  id="social-username-hint"
-                  className="text-sm font-normal text-muted-foreground"
+      <details
+        open={!hasProfile || Boolean(error)}
+        className="rounded-2xl border bg-card p-5 sm:p-7"
+      >
+        <summary className="cursor-pointer text-xl font-bold">
+          Your social profile
+        </summary>
+        <div className="mt-4">
+          {error && (
+            <p className="mb-3 text-red-600" role="alert">
+              {error}
+            </p>
+          )}
+          {!ready && !error && <p role="status">Loading profile…</p>}
+          {ready && (
+            <form onSubmit={save} className="space-y-4">
+              <fieldset disabled={saving} className="space-y-4">
+                <label className="block font-medium">
+                  Username
+                  <input
+                    className={fieldClass}
+                    required
+                    minLength={3}
+                    maxLength={24}
+                    pattern="[A-Za-z0-9_]{3,24}"
+                    autoComplete="off"
+                    aria-describedby="social-username-hint"
+                    value={profile.username}
+                    onChange={(e) => {
+                      setSaved(false);
+                      setProfile({ ...profile, username: e.target.value });
+                    }}
+                  />
+                  <span
+                    id="social-username-hint"
+                    className="text-sm font-normal text-muted-foreground"
+                  >
+                    3–24 letters, numbers or underscores.
+                  </span>
+                </label>
+                <label className="block font-medium">
+                  Display name
+                  <input
+                    className={fieldClass}
+                    required
+                    maxLength={60}
+                    value={profile.displayName}
+                    onChange={(e) => {
+                      setSaved(false);
+                      setProfile({ ...profile, displayName: e.target.value });
+                    }}
+                  />
+                </label>
+                <label className="block font-medium">
+                  Bio
+                  <textarea
+                    className={fieldClass}
+                    maxLength={280}
+                    rows={3}
+                    value={profile.bio}
+                    onChange={(e) => {
+                      setSaved(false);
+                      setProfile({ ...profile, bio: e.target.value });
+                    }}
+                  />
+                </label>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-[#4A5CE8] px-4 py-2 font-semibold text-white disabled:opacity-60"
                 >
-                  3–24 letters, numbers or underscores.
-                </span>
-              </label>
-              <label className="block font-medium">
-                Display name
-                <input
-                  className={fieldClass}
-                  required
-                  maxLength={60}
-                  value={profile.displayName}
-                  onChange={(e) => {
-                    setSaved(false);
-                    setProfile({ ...profile, displayName: e.target.value });
-                  }}
-                />
-              </label>
-              <label className="block font-medium">
-                Bio
-                <textarea
-                  className={fieldClass}
-                  maxLength={280}
-                  rows={3}
-                  value={profile.bio}
-                  onChange={(e) => {
-                    setSaved(false);
-                    setProfile({ ...profile, bio: e.target.value });
-                  }}
-                />
-              </label>
-              <button
-                type="submit"
-                className="rounded-xl bg-[#4A5CE8] px-4 py-2 font-semibold text-white disabled:opacity-60"
-              >
-                {saving ? "Saving…" : "Save profile"}
-              </button>
-            </fieldset>
-            {saved && <p role="status">Profile saved.</p>}
-          </form>
-        )}
-      </section>
+                  {saving ? "Saving…" : "Save profile"}
+                </button>
+              </fieldset>
+              {saved && <p role="status">Profile saved.</p>}
+            </form>
+          )}
+        </div>
+      </details>
       {ready && (
         <SocialPeople
           hasProfile={hasProfile}
@@ -173,64 +181,23 @@ function SocialProfileForm() {
 
 export function SocialPage() {
   const { isLoaded, isSignedIn, userId } = useAuth();
-  const discoveryEnabled = useFeature("social_discovery");
-  const shortsEnabled = useFeature("social_shorts");
-  const creatorsEnabled = useFeature("social_creators");
-  const pollsEnabled = useFeature("social_polls");
-  const collectionsEnabled = useFeature("social_collections");
   const profilesEnabled = useFeature("social_profiles");
   const search = useSearch();
   const story = new URLSearchParams(search).get("story") ?? undefined;
   const post = new URLSearchParams(search).get("post");
-  const signInHref =
+  const next =
     post && /^[1-9][0-9]{0,17}$/.test(post)
-      ? `/sign-in?redirect_url=${encodeURIComponent(`/social?post=${post}`)}`
-      : "/sign-in";
+      ? `/social?post=${post}`
+      : story && /^[a-f0-9-]{36}$/.test(story)
+        ? `/social?story=${story}`
+        : "/social";
+  const signInHref = `/sign-in?redirect_url=${encodeURIComponent(next)}`;
   return (
     <>
       <Navbar />
       <main className="mx-auto min-h-[65vh] max-w-2xl px-4 py-10">
         <h1 className="mb-6 text-3xl font-black">Bazunk Social</h1>
-        {collectionsEnabled && (
-          <Link
-            href="/collections"
-            className="mb-6 inline-flex rounded-xl border px-4 py-2 font-semibold"
-          >
-            Collections & wishlists
-          </Link>
-        )}
-        {pollsEnabled && (
-          <Link
-            href="/social/polls"
-            className="mb-6 ml-2 inline-flex rounded-xl border px-4 py-2 font-semibold"
-          >
-            Product polls
-          </Link>
-        )}
-        {creatorsEnabled && (
-          <Link
-            href="/creators"
-            className="mb-6 ml-2 inline-flex rounded-xl border px-4 py-2 font-semibold"
-          >
-            Shop My Style
-          </Link>
-        )}
-        {shortsEnabled && (
-          <Link
-            href="/social/shorts"
-            className="mb-6 ml-2 inline-flex rounded-xl border px-4 py-2 font-semibold"
-          >
-            Shorts & unboxings
-          </Link>
-        )}
-        {discoveryEnabled && (
-          <Link
-            href="/social/discover"
-            className="mb-6 ml-2 inline-flex rounded-xl border px-4 py-2 font-semibold"
-          >
-            For You & trending
-          </Link>
-        )}
+        <SocialNavigation />
         <div className="mb-5 empty:hidden">
           <SellerStories manage focus={story} />
         </div>
@@ -247,7 +214,9 @@ export function SocialPage() {
           >
             {post
               ? "Sign in to see this post"
-              : "Sign in to set up your profile"}
+              : story
+                ? "Sign in to see this story"
+                : "Sign in to set up your profile"}
           </Link>
         )}
       </main>

@@ -37,12 +37,10 @@ router.post("/legal/social-copyright", async (req, res) => {
     !path ||
     req.body?.confirmed !== true
   ) {
-    return void res
-      .status(400)
-      .json({
-        error:
-          "Enter your contact details, a supported Bazunk Social content link, and a description of the copyrighted work. Confirm your authority to submit the report.",
-      });
+    return void res.status(400).json({
+      error:
+        "Enter your contact details, a supported Bazunk Social content link, and a description of the copyrighted work. Confirm your authority to submit the report.",
+    });
   }
   const secret = process.env.SESSION_SECRET?.trim();
   if (!secret || secret.length < 32 || !req.ip)
@@ -111,6 +109,47 @@ admin.get("/", async (_req, res) => {
     enabled: resolveFeatureValue(key, values.get(`feature_${key}`)),
   }));
   res.json({ counts, flags });
+});
+
+const inventory = {
+  posts: sql`SELECT id::text, author_id, left(body,200) AS title, created_at, 'published' AS status
+    FROM social_posts`,
+  shorts: sql`SELECT id::text, author_id, left(caption,200) AS title, created_at, status FROM social_shorts`,
+  stories: sql`SELECT id::text, seller_id AS author_id, left(caption,200) AS title, created_at,
+    CASE WHEN expires_at>now() THEN 'active' ELSE 'expired' END AS status FROM social_stories`,
+  polls: sql`SELECT id::text, author_id, question AS title, created_at,
+    CASE WHEN expires_at>now() THEN 'open' ELSE 'closed' END AS status FROM social_polls`,
+  collections: sql`SELECT slug AS id, owner_id AS author_id, title, created_at, 'public' AS status
+    FROM social_collections WHERE is_public`,
+  creatorPosts: sql`SELECT id::text, creator_id AS author_id, left(caption,200) AS title, created_at,
+    'creator post' AS status FROM social_creator_posts`,
+  creators: sql`SELECT slug::text AS id, user_id AS author_id, '' AS title, created_at,
+    'registered' AS status FROM social_creators`,
+};
+
+admin.get("/content", async (req, res) => {
+  const { kind = "posts", page = "0" } = req.query;
+  const username = socialText(req.query.username ?? "", 24)?.toLowerCase();
+  if (
+    typeof kind !== "string" ||
+    !Object.hasOwn(inventory, kind) ||
+    typeof page !== "string" ||
+    !/^\d{1,3}$/.test(page) ||
+    username === undefined ||
+    (username !== "" && !/^[a-z0-9_]{3,24}$/.test(username))
+  )
+    return void res.sendStatus(400);
+  const source = inventory[kind as keyof typeof inventory];
+  const { rows } = await db.execute(sql`
+    SELECT q.id,q.title,q.status,q.created_at AS "createdAt",p.username
+    FROM (${source}) q JOIN social_profiles p ON p.user_id=q.author_id
+    ${username ? sql`WHERE p.username=${username}` : sql.empty()}
+    ORDER BY q.created_at DESC,q.id DESC LIMIT 31 OFFSET ${Number(page) * 30}
+  `);
+  res.json({
+    items: rows.slice(0, 30),
+    next: rows.length > 30 ? Number(page) + 1 : null,
+  });
 });
 
 admin.get("/media", async (_req, res) => {

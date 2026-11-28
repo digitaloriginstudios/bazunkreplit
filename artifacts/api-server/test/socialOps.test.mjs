@@ -70,6 +70,11 @@ test("Social operations authenticates staff, preserves privacy and bounds its qu
     const { default: fixture } = await import(outfile);
     await database.exec(`
       CREATE TABLE users(id text PRIMARY KEY, email text);
+      CREATE TABLE social_posts(id BIGINT,author_id text,body text,created_at timestamptz DEFAULT now());
+      CREATE TABLE social_collections(slug text,owner_id text,title text,created_at timestamptz DEFAULT now(),is_public boolean);
+      INSERT INTO social_posts(id,author_id,body) VALUES (1,'owner','A product tip'), (2,'reporter','Another post');
+      INSERT INTO social_collections(slug,owner_id,title,is_public) VALUES ('public-finds','owner','Public finds',true),
+        ('private-finds','owner','Private finds',false);
       CREATE TABLE social_profiles(user_id text PRIMARY KEY,username text);
       CREATE TABLE social_reports(reporter_id text,reported_id text,reason text,created_at timestamptz DEFAULT now());
       CREATE TABLE social_short_reports(resolved_at timestamptz);
@@ -237,6 +242,22 @@ test("Social operations authenticates staff, preserves privacy and bounds its qu
       "actioned",
     );
 
+    await request(ops + "/content", 401);
+    const content = await request(
+      ops + "/content?kind=posts&username=creator",
+      200,
+      { admin: true },
+    );
+    assert.equal(content.items.length, 1);
+    assert.equal(content.items[0].title, "A product tip");
+    const collections = await request(ops + "/content?kind=collections", 200, {
+      admin: true,
+    });
+    assert.deepEqual(
+      collections.items.map((item) => item.title),
+      ["Public finds"],
+    );
+    await request(ops + "/content?kind=constructor", 400, { admin: true });
     const overview = await request(ops, 200, { admin: true });
     assert.equal(overview.counts.profileReports, 43);
     assert.equal(overview.counts.copyrightCases, 4);
