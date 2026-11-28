@@ -47,7 +47,7 @@ export async function convertListings(settings: ConversionSettings): Promise<Lis
     if (settings.kind === "flash") {
       const copies = await tx.execute(sql`SELECT c.listing_id, 'flash' AS kind, c.sale_id FROM listing_flash_sale_copies c
         JOIN flash_sales sale ON sale.id=c.sale_id
-        WHERE (sale.status IN ('active','upcoming') AND sale.ends_at > NOW() OR EXISTS (SELECT 1 FROM flash_sale_variations v WHERE v.sale_id=sale.id AND v.sold_quantity<v.allocated_quantity)) AND c.listing_id = ANY(${"{" + settings.ids.join(",") + "}"}::int[])`);
+        WHERE (sale.status IN ('active','upcoming') AND sale.ends_at > NOW() OR EXISTS (SELECT 1 FROM flash_sale_variations v WHERE v.sale_id=sale.id AND v.sold_quantity<v.allocated_quantity AND v.restored_at IS NULL)) AND c.listing_id = ANY(${"{" + settings.ids.join(",") + "}"}::int[])`);
       for (const copy of copies.rows) converted.set(Number(copy.listing_id), copy);
     }
     // Web and mobile cart sessions can remain payable for up to 24 hours.
