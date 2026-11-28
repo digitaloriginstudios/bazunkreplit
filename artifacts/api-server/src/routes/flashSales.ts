@@ -11,6 +11,39 @@ const router = Router();
 
 const VALID_TYPES = ["standard", "lightning", "happy_hour", "weekend_mega", "category_event"];
 
+async function restoreClosedVariationStock() {
+  const ready=(await db.execute(sql`SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='flash_sale_variations' AND column_name='restored_at'`)).rows.length;
+  if(!ready)return;
+  await db.transaction(async tx=>{
+    const candidates=(await tx.execute(sql`SELECT v.sale_id,v.variant_sku,v.source_listing_id FROM flash_sale_variations v JOIN flash_sales f ON f.id=v.sale_id WHERE v.restored_at IS NULL AND f.status IN ('ended','cancelled') ORDER BY v.source_listing_id,v.sale_id,v.variant_sku LIMIT 200`)).rows;
+    for(const c of candidates){
+      const source=(await tx.execute(sql`SELECT id,quantity,specifications FROM listings WHERE id=${c.source_listing_id} FOR UPDATE`)).rows[0];
+      if(!source)continue;
+      const sale=(await tx.execute(sql`SELECT status FROM flash_sales WHERE id=${c.sale_id} FOR UPDATE`)).rows[0];
+      if(!sale || !["ended","cancelled"].includes(String(sale.status)))continue;
+      const v=(await tx.execute(sql`SELECT * FROM flash_sale_variations WHERE sale_id=${c.sale_id} AND variant_sku=${c.variant_sku} AND restored_at IS NULL FOR UPDATE`)).rows[0];
+      if(!v)continue;
+      const reservations=(await tx.execute(sql`SELECT to_regclass('public.special_checkout_reservations') AS name`)).rows[0]?.name;
+      if(reservations){
+        const pending=(await tx.execute(sql`SELECT 1 FROM special_checkout_reservations WHERE source=${"flash:"+c.sale_id+":"+encodeURIComponent(String(c.variant_sku))} AND fulfilled_at IS NULL LIMIT 1`)).rows.length;
+        if(pending)continue;
+      }
+      const units=Number(v.allocated_quantity)-Number(v.sold_quantity);
+      if(units>0){
+        let specs:any;
+        try{specs=typeof source.specifications==="string"?JSON.parse(source.specifications):source.specifications;}catch{continue;}
+        const key=Array.isArray(specs?.aliexpress_options)&&specs.aliexpress_options.length?"aliexpress_options":"variants";
+        if(!Array.isArray(specs?.[key]))continue;
+        const matches=specs[key].filter((o:any)=>String(o?.sku).trim()===String(v.variant_sku));
+        if(matches.length!==1 || !Number.isSafeInteger(Number(matches[0].quantity)) || Number(matches[0].quantity)<0)continue;
+        const options=specs[key].map((o:any)=>o===matches[0]?{...o,quantity:Number(o.quantity)+units}:o);
+        await tx.execute(sql`UPDATE listings SET specifications=${JSON.stringify({...specs,[key]:options})},quantity=quantity+${units},updated_at=NOW() WHERE id=${source.id}`);
+      }
+      await tx.execute(sql`UPDATE flash_sale_variations SET restored_at=NOW() WHERE sale_id=${c.sale_id} AND variant_sku=${c.variant_sku}`);
+    }
+  });
+}
+
 async function syncStatuses() {
   await db.execute(sql`
     UPDATE flash_sales
@@ -22,6 +55,7 @@ async function syncStatuses() {
     SET status = 'ended', updated_at = NOW()
     WHERE status = 'active' AND ends_at <= NOW()
   `);
+  await restoreClosedVariationStock();
 }
 
 router.get("/flash-sales", async (req, res) => {
@@ -123,6 +157,7 @@ router.patch("/flash-sales/:id/cancel", async (req, res) => {
   const sale = result.rows[0] as Record<string, unknown>;
   if (sale["seller_email"] !== email) { res.status(403).json({ error: "Forbidden" }); return; }
   await db.execute(sql`UPDATE flash_sales SET status = 'cancelled', updated_at = NOW() WHERE id = ${id}`);
+  await restoreClosedVariationStock();
   res.json({ ok: true });
 });
 
