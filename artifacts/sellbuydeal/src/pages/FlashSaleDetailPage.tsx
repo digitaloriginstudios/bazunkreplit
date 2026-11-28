@@ -363,7 +363,7 @@ export function FlashSaleDetailPage() {
           </div>
         </div>
       </main>
-      {sale && <SupplierReviewPanel {...sale}/>}
+      {sale && <SupplierReviewPanel key={sale.id} {...sale} reviewEndpoint={"/api/flash-sales/"+encodeURIComponent(String(sale.id))+"/supplier-reviews"}/>}
       <Footer />
     </div>
   );
