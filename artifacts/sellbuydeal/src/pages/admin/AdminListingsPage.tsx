@@ -139,6 +139,8 @@ export function AdminListingsPage() {
   const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get("search") || "");
   const [filter, setFilter] = useState<"all" | "imported" | "user">("all");
   const [offset, setOffset] = useState(0);
+  const [jumpPage, setJumpPage] = useState('1');
+  useEffect(() => { setJumpPage(String(Math.floor(offset / 50) + 1)); }, [offset]);
   const [statusFilter,setStatusFilter]=useState("all");
   const [conversion, setConversion] = useState<{ kind: ConversionKind; listings: Listing[] } | null>(null);
   const [selectedIds,setSelectedIds]=useState<string[]>([]);
@@ -826,7 +828,12 @@ export function AdminListingsPage() {
                 disabled={offset === 0}
                 className="px-3 py-1.5 text-xs font-medium bg-white border border-gray-200 rounded-lg disabled:opacity-40 hover:bg-gray-50"
               >← Prev</button>
-              <span className="px-3 py-1.5 text-xs text-gray-500">{page + 1} / {pages}</span>
+              <form className="flex flex-wrap items-center gap-2" onSubmit={e=>{e.preventDefault();const target=Number(jumpPage);if(Number.isInteger(target)&&target>=1&&target<=pages){setOffset((target-1)*LIMIT);setSelectedIds([]);}}}>
+                <label className="flex items-center gap-1 text-xs font-medium">Page <input aria-label="Go to page" type="number" min={1} max={pages} step={1} required value={jumpPage} onChange={e=>setJumpPage(e.target.value)} className="w-20 rounded-lg border border-slate-400 !bg-white px-2 py-1.5 !text-slate-950" /> of {pages}</label>
+                <button type="submit" className="rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-bold !text-white">Go</button>
+                <button type="button" disabled={offset===0} onClick={()=>{setOffset(0);setSelectedIds([]);}} className="rounded-lg border px-2 py-1.5 text-xs disabled:opacity-40">First</button>
+                <button type="button" disabled={page+1>=pages} onClick={()=>{setOffset((pages-1)*LIMIT);setSelectedIds([]);}} className="rounded-lg border px-2 py-1.5 text-xs disabled:opacity-40">Last</button>
+              </form>
               <button
                 onClick={() => setOffset(offset + LIMIT)}
                 disabled={offset + LIMIT >= total}
