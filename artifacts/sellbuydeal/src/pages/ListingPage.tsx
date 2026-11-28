@@ -661,7 +661,7 @@ export function ListingPage() {
                     </div>
 
                     {/* Promotional related listings directly beneath the description. */}
-                    {apiProduct && <SupplierReviewPanel {...apiProduct}/>}
+                    {apiProduct && <SupplierReviewPanel key={apiProduct.id} {...apiProduct} reviewEndpoint={API_BASE+"/api/listings/"+encodeURIComponent(String(apiProduct._publicUrlToken||apiProduct.id))+"/supplier-reviews"}/>}
                     <RelatedListingsBox category={product.category} excludeId={product.id} />
 
                     {/* Specifications */}
