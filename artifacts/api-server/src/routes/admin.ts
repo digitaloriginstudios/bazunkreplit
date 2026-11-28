@@ -1,3 +1,4 @@
+import { cataloguePrice, catalogueUsdRate } from "../lib/cataloguePriceSort.js";
 import { planFlashVariants } from "../lib/flashSaleVariants.js";
 import { convertListings } from "../lib/listingSaleConversions.js";
 import adminInternationalRouter, {publicInternationalRouter} from "./adminInternational.js";
@@ -1427,7 +1428,8 @@ router.get("/admin/payments", async (req, res) => {
 // GET /api/admin/listings — paginated listings table for admin review
 router.get("/admin/listings", async (req, res) => {
   try {
-    const sortOrders: Record<string, ReturnType<typeof sql>> = {price_asc:sql`COALESCE(price_gbp,price) ASC NULLS LAST, id ASC`,price_desc:sql`COALESCE(price_gbp,price) DESC NULLS LAST, id ASC`,newest:sql`created_at DESC,id ASC`,oldest:sql`created_at ASC,id ASC`,az:sql`LOWER(title) ASC,id ASC`,za:sql`LOWER(title) DESC,id ASC`,stock:sql`quantity DESC,id ASC`,updated:sql`updated_at DESC,id ASC`,status:sql`status ASC,id ASC`};
+    const comparablePrice = cataloguePrice(sql`price`, sql`currency`, await catalogueUsdRate(req.query.sort), sql`price_gbp`);
+  const sortOrders: Record<string, ReturnType<typeof sql>> = {price_asc:sql`${comparablePrice} ASC NULLS LAST, id ASC`,price_desc:sql`${comparablePrice} DESC NULLS LAST, id ASC`,newest:sql`created_at DESC,id ASC`,oldest:sql`created_at ASC,id ASC`,az:sql`LOWER(title) ASC,id ASC`,za:sql`LOWER(title) DESC,id ASC`,stock:sql`quantity DESC,id ASC`,updated:sql`updated_at DESC,id ASC`,status:sql`status ASC,id ASC`};
     const limit = Math.min(parseInt(req.query.limit as string) || 50, 200);
     const offset = parseInt(req.query.offset as string) || 0;
     const search = (req.query.search as string) ?? "";
