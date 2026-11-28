@@ -1,3 +1,4 @@
+import { fetchSupplierReviews } from "../lib/supplierReviewProvider";
 import { cataloguePrice, catalogueUsdRate } from "../lib/cataloguePriceSort.js";
 import { planFlashVariants } from "../lib/flashSaleVariants.js";
 import { convertListings } from "../lib/listingSaleConversions.js";
@@ -142,12 +143,20 @@ async function processSupplierReviewJob(){
     if(!job)return {processed:0};
     try{
       const result=await inspectDropshipReviewCapability(String(job.external_product_id));
+      const settings=(await db.execute(sql`SELECT key,value FROM supplier_review_settings WHERE key IN ('limit','review_publication_authorized')`)).rows;
+      const limit=Math.max(10,Math.min(200,Number(settings.find(x=>x.key==='limit')?.value)||50));
+      const reviews=await fetchSupplierReviews(String(job.external_product_id),limit);
+      const authorized=settings.find(x=>x.key==='review_publication_authorized')?.value===true;
       await db.transaction(async tx=>{
         await tx.execute(sql`INSERT INTO supplier_review_summaries(provider,external_product_id,rating,review_count) VALUES('aliexpress',${String(job.external_product_id)},${result.rating},${result.reviewCount}) ON CONFLICT(provider,external_product_id) DO UPDATE SET rating=excluded.rating,review_count=excluded.review_count,fetched_at=now()`);
+        for(const review of reviews??[]){
+         const saved=(await tx.execute(sql`INSERT INTO supplier_reviews(provider,external_product_id,external_review_id,rating,review_text,variation_label,reviewed_at,publication_allowed,moderation_status) VALUES('aliexpress',${String(job.external_product_id)},${review.id},${review.rating},${review.original},${review.variation},${review.date}::timestamptz,${authorized},'pending') ON CONFLICT(provider,external_product_id,external_review_id) DO UPDATE SET rating=excluded.rating,review_text=excluded.review_text,variation_label=excluded.variation_label,reviewed_at=excluded.reviewed_at,translated_text=CASE WHEN supplier_reviews.review_text=excluded.review_text THEN supplier_reviews.translated_text ELSE NULL END,publication_allowed=excluded.publication_allowed,fetched_at=now() RETURNING id`)).rows[0];
+         for(const image of review.images)await tx.execute(sql`INSERT INTO supplier_review_media(review_id,media_type,source_url,publication_allowed) VALUES(${saved.id},'image',${image},false) ON CONFLICT(review_id,source_url) DO NOTHING`);
+        }
         await tx.execute(sql`UPDATE supplier_review_jobs SET status='completed',last_error=NULL,updated_at=now() WHERE id=${job.id}`);
-        await tx.execute(sql`INSERT INTO supplier_review_sync_logs(job_id,event,detail) VALUES(${job.id},'completed','Rating summary refreshed; individual reviews unverified')`);
+        await tx.execute(sql`INSERT INTO supplier_review_sync_logs(job_id,event,detail) VALUES(${job.id},'completed',${reviews===null?'Rating summary refreshed; review provider not configured':String(reviews.length)+' individual reviews retrieved'})`);
       });
-      return {processed:1,status:"completed"};
+      return {processed:1,status:"completed",reviews:reviews?.length??0};
     }catch{
       await db.execute(sql`UPDATE supplier_review_jobs SET status=CASE WHEN attempts>=3 THEN 'failed' ELSE 'queued' END,available_at=now()+make_interval(mins=>5*attempts),last_error='Supplier rating refresh failed',updated_at=now() WHERE id=${job.id}`);
       return {processed:1,status:"retry_or_failed"};
