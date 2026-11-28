@@ -232,9 +232,9 @@ router.get("/listings", async (req, res) => {
     }
     const baseFilters = and(...clauses);
     const filters = and(baseFilters, conditionValues.length ? inArray(listingsTable.condition, conditionValues) : undefined);
-    const ordering = collection === "trending" ? sql`COALESCE(${listingsTable.views},0) + 3 * COALESCE(${listingsTable.watchers},0) DESC` : sort === "price-asc" || sort === "price-lowest" ? sql`${listingsTable.price}::numeric ASC`
+    const ordering = collection === "trending" && (!sort || sort === "newest") ? sql`COALESCE(${listingsTable.views},0) + 3 * COALESCE(${listingsTable.watchers},0) DESC` : sort === "price-asc" || sort === "price-lowest" ? sql`${listingsTable.price}::numeric ASC`
       : sort === "price-desc" ? sql`${listingsTable.price}::numeric DESC`
-      : sort === "views" ? sql`${listingsTable.views} DESC` : desc(listingsTable.createdAt);
+      : sort === "oldest" ? sql`${listingsTable.createdAt} ASC` : sort === "az" ? sql`LOWER(${listingsTable.title}) ASC` : sort === "za" ? sql`LOWER(${listingsTable.title}) DESC` : sort === "views" ? sql`${listingsTable.views} DESC` : desc(listingsTable.createdAt);
 
     // Browse/list views only need card fields. Avoid sending large description, tags,
     // specifications and other detail-only columns for every listing.
