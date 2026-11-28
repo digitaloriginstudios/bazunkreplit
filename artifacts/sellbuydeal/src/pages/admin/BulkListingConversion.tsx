@@ -30,6 +30,18 @@ export function BulkListingConversion({ kind, listings, onClose, onComplete }: {
   const [results, setResults] = useState<Result[] | null>(null);
   const [error, setError] = useState("");
 
+  const [preview, setPreview] = useState<Array<{listingId:number;currency?:string;reason?:string;variants:Array<{sku:string;label:string;originalPrice:string;salePrice:string;quantity:number}>}> | null>(null);
+  async function loadPreview() {
+    setBusy(true); setError(""); setPreview(null);
+    try {
+      const response = await authFetch("/api/admin/listings/convert/preview", {method:"POST",body:JSON.stringify({ids:listings.map(item=>Number(item.id)),percentage:Number(percentage)})});
+      const payload = await response.json();
+      if (!response.ok || !Array.isArray(payload.results)) throw Error(payload.error || "Preview failed");
+      setPreview(payload.results);
+    } catch(err) { setError(err instanceof Error ? err.message : "Preview failed"); }
+    finally {setBusy(false);}
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!confirmed || busy || results || !listings.length) return;
@@ -38,7 +50,7 @@ export function BulkListingConversion({ kind, listings, onClose, onComplete }: {
     try {
       const response = await authFetch("/api/admin/listings/convert", {
         method: "POST",
-        body: JSON.stringify({ kind, ids: listings.map(item => item.id), hours: Number(hours),
+        body: JSON.stringify({ kind, ids: listings.map(item => Number(item.id)), hours: Number(hours),
           percentage: Number(percentage), increment: Number(increment), copyStockConfirmed: flash && confirmed }),
       });
       const payload = await response.json();
@@ -56,7 +68,7 @@ export function BulkListingConversion({ kind, listings, onClose, onComplete }: {
   const field = "mt-1 block w-full rounded-lg border border-slate-400 bg-white px-3 py-2 text-slate-950";
   return (
     <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogTitle>{flash ? "Duplicate into flash sales" : "Convert to auctions"}</DialogTitle>
         <DialogDescription>
           {flash
@@ -86,7 +98,7 @@ export function BulkListingConversion({ kind, listings, onClose, onComplete }: {
             <fieldset disabled={busy} className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-3">
                 <label>Duration (hours)<input type="number" min="1" max="720" required value={hours} onChange={e=>setHours(e.target.value)} className={field} /></label>
-                <label>{flash ? "Discount (%)" : "Starting bid (% of price)"}<input type="number" min="1" max={flash ? 99 : 100} required value={percentage} onChange={e=>setPercentage(e.target.value)} className={field} /></label>
+                <label>{flash ? "Discount (%)" : "Starting bid (% of price)"}<input type="number" min="1" max={flash ? 99 : 100} required value={percentage} onChange={e=>{setPercentage(e.target.value);setPreview(null);}} className={field} /></label>
                 {!flash && <label>Bid increment (listing currency)<input type="number" min="0.01" max="99999999.99" step="0.01" required value={increment} onChange={e=>setIncrement(e.target.value)} className={field} /></label>}
               </div>
               {!flash && <p className="text-sm">Auctions have no reserve price.</p>}
@@ -99,6 +111,16 @@ export function BulkListingConversion({ kind, listings, onClose, onComplete }: {
                   </li>;
                 })}</ul>
               </div>
+              {flash && <div className="space-y-2">
+                <button type="button" onClick={()=>void loadPreview()} className="rounded-lg border border-blue-700 px-3 py-2 text-blue-700">Preview product variations</button>
+                {preview && <div className="max-h-48 overflow-y-auto rounded-lg border p-2 text-sm">
+                  <p className="font-semibold">Preview only — variation checkout is not enabled.</p>
+                  {preview.map(row=><div key={row.listingId} className="border-b py-2">
+                    <strong>{listings.find(item=>Number(item.id)===row.listingId)?.title}</strong>
+                    {row.variants.length ? row.variants.map(v=><div key={v.sku}>{v.label} · {row.currency} {v.originalPrice} → {v.salePrice} · {v.quantity} unit(s)</div>) : <div>{row.reason}</div>}
+                  </div>)}
+                </div>}
+              </div>}
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} className="mt-0.5" />
                 {flash ? "I have a separate unit available for each flash sale." : "Publish eligible auctions and move their stock."}
