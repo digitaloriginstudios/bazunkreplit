@@ -70,7 +70,7 @@ export async function convertListings(settings: ConversionSettings): Promise<Lis
       if (checkoutIds.has(listingId)) { skip("A recent checkout may still be payable. Try again after it expires."); continue; }
 
       let specs: Record<string, unknown> = {};
-      try { specs = JSON.parse(row.specifications || "{}") ?? {}; } catch { /* Legacy free-text specifications. */ }
+      try { const parsed = typeof row.specifications === "string" ? JSON.parse(row.specifications || "{}") : row.specifications; if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) specs = parsed; } catch { /* Legacy free-text specifications. */ }
       if (specs.demo_creator === true || specs.demo_creator === "true") { skip("Demo listings cannot be converted."); continue; }
       if ([specs.aliexpress_options, specs.variants].some(value => Array.isArray(value) && value.length)) {
         skip("Special sales require a single product option."); continue;
@@ -79,9 +79,12 @@ export async function convertListings(settings: ConversionSettings): Promise<Lis
         skip("Auction conversion needs exactly one unit in stock."); continue;
       }
       const source = String(specs.source ?? "");
-      const region = specs.marketplace_region ?? (["Amazon UK", "eBay UK"].includes(source) ? "uk"
-        : ["Amazon US", "eBay US"].includes(source) ? "us" : null);
-      const currency = row.currency?.toUpperCase();
+      const currency = row.currency?.trim().toUpperCase();
+      const explicitRegion = String(specs.marketplace_region ?? "").trim().toLowerCase();
+      const region = explicitRegion === "uk" || explicitRegion === "us" ? explicitRegion
+        : ["Amazon UK", "eBay UK"].includes(source) ? "uk"
+        : ["Amazon US", "eBay US"].includes(source) ? "us"
+        : currency === "GBP" ? "uk" : currency === "USD" ? "us" : null;
       if ((region !== "uk" && region !== "us") || (currency !== "GBP" && currency !== "USD")) {
         skip("Set a supported marketplace and currency first."); continue;
       }
