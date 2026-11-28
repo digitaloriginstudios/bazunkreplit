@@ -238,6 +238,16 @@ router.post("/admin/supplier-reviews/refresh-summary",async(req,res)=>{
 });
 
 
+
+router.get("/admin/supplier-reviews/media",async(req,res)=>{
+ try{const page=Math.max(1,Math.min(10000,Number(req.query.page)||1));const rows=await db.execute(sql`SELECT m.id::text,m.review_id::text,m.media_type,m.source_url,m.storage_key,m.publication_allowed,r.external_product_id,r.moderation_status FROM supplier_review_media m JOIN supplier_reviews r ON r.id=m.review_id ORDER BY m.id DESC LIMIT 51 OFFSET ${(Math.floor(page)-1)*50}`);res.json({media:rows.rows.slice(0,50),hasMore:rows.rows.length>50});}catch{res.status(500).json({error:"Unable to load review media"});}
+});
+router.patch("/admin/supplier-reviews/media/:id",async(req,res)=>{
+ const id=String(req.params.id);
+ if(!/^[1-9][0-9]{0,17}$/.test(id)||req.body?.hidden!==true){res.status(400).json({error:"Only hiding existing media is supported; publication permission must come from the provider"});return;}
+ try{const rows=await db.execute(sql`UPDATE supplier_review_media SET publication_allowed=false WHERE id=${id}::bigint RETURNING id::text`);if(!rows.rows.length){res.status(404).json({error:"Media not found"});return;}res.json({ok:true});}catch{res.status(500).json({error:"Unable to hide media"});}
+});
+
 router.get("/admin/supplier-reviews/moderation",async(req,res)=>{
  const status=String(req.query.status??"pending");
  if(!["pending","approved","hidden"].includes(status)){res.status(400).json({error:"Invalid status"});return;}
