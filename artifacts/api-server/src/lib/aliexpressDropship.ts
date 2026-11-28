@@ -14,6 +14,8 @@ type Product = {
   title: string;
   description: string;
   images: { url: string }[];
+  videoUrl?: string;
+  videoPoster?: string;
   price: { amount: number; currency: string };
   sourceUrl: string;
   rating: number;
@@ -24,6 +26,13 @@ const absolute = (value: unknown): string => {
   const url = String(value ?? "");
   return url.startsWith("//") ? "https:" + url : /^https:\/\//i.test(url) ? url : "";
 };
+
+function supplierVideoUrl(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.length > 4000) return;
+  try { const u = new URL(value.startsWith("//") ? "https:"+value : value);
+    if (u.protocol === "https:" && !u.username && !u.password && !u.port && /(^|\.)(alicdn\.com|aliexpress-media\.com|aliexpress\.com)$/i.test(u.hostname) && /\.mp4$/i.test(u.pathname)) return u.href;
+  } catch {}
+}
 
 function normalize(p: any): Product {
   const id = String(p.itemId ?? p.product_id ?? p.productId ?? p.ae_item_base_info_dto?.product_id ?? "");
@@ -40,10 +49,12 @@ function normalize(p: any): Product {
   const amount = Number(p.targetSalePrice ?? p.target_sale_price ?? skuPrice ?? p.price ?? 0);
   const stock = skus.map(sku => Number(sku.sku_available_stock)).filter(Number.isFinite);
   return {
+    videoPoster: [p.video_cover_url,p.ae_multimedia_info_dto?.video_cover_url,p.ae_multimedia_info_dto?.video_cover].map(absolute).find(Boolean),
+    videoUrl: [p.video_url,p.videoUrl,p.ae_multimedia_info_dto?.video_url,p.ae_multimedia_info_dto?.videoUrl,...(Array.isArray(p.ae_multimedia_info_dto?.video_list) ? p.ae_multimedia_info_dto.video_list.map((v:any)=>v?.video_url ?? v?.url) : [])].map(supplierVideoUrl).find(Boolean),
     externalId: id,
     title: String(p.title ?? p.product_title ?? p.ae_item_base_info_dto?.subject ?? ""),
     description: String(p.description ?? p.ae_item_base_info_dto?.detail ?? ""),
-    images: images.map(url => ({ url })),
+    images: [...new Set([...images, ...skus.flatMap(sku => { const props = sku.ae_sku_property_dtos; const rows = Array.isArray(props) ? props : props?.ae_sku_property_d_t_o; return Array.isArray(rows) ? rows.map((prop: any) => absolute(prop.sku_image)) : []; })].filter(Boolean))].slice(0, 30).map(url => ({ url })),
     price: {
       amount: Number.isFinite(amount) ? amount : 0,
       currency: String(p.targetSalePriceCurrency ?? p.target_sale_price_currency ?? "USD").toUpperCase(),
@@ -280,4 +291,16 @@ export function aliExpressProductId(raw: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** Read only the supplier aggregate rating; individual reviews require a separately verified API capability. */
+export async function inspectDropshipReviewCapability(id: string, destination: "GB" | "US" = "GB") {
+  const { raw, product } = await fetchDropshipProduct(id, destination);
+  const base = raw.ae_item_base_info_dto ?? {};
+  const rating = product.rating > 0 && product.rating <= 5 ? product.rating : null;
+  const countValue = base.evaluation_count ?? base.review_count;
+  const count = countValue == null || countValue === "" ? null : Number(countValue);
+  return { externalId: product.externalId, rating,
+    reviewCount: count !== null && Number.isSafeInteger(count) && count >= 0 ? count : null,
+    individualReviews: "unverified" as const, media: "unverified" as const };
 }

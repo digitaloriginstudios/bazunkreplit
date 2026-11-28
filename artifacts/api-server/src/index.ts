@@ -699,7 +699,7 @@ async function runAppMigrations() {
   END $$`, "site_settings.fee_policy_private_business_v1");
 
   // One-time transition: migrate only legacy 8% defaults, preserving custom rates.
-  await run(sql`DO $ BEGIN
+  await run(sql`DO $$ BEGIN
     PERFORM pg_advisory_xact_lock(hashtext('bazunk-universal-buyer-business-five-v2'));
     IF NOT EXISTS (SELECT 1 FROM site_settings WHERE key='fee_policy_universal_business_five_v2') THEN
       UPDATE site_settings SET value='5',updated_at=NOW()
@@ -707,7 +707,7 @@ async function runAppMigrations() {
       INSERT INTO site_settings(key,value,updated_at)
       VALUES('fee_policy_universal_business_five_v2','applied',NOW());
     END IF;
-  END $`, "site_settings.fee_policy_universal_business_five_v2");
+  END $$`, "site_settings.fee_policy_universal_business_five_v2");
 
   // Seed default fee rates (5% for business categories) — DO NOTHING if already set
   await run(sql`
@@ -728,7 +728,6 @@ async function runAppMigrations() {
       ('fee_rate_books',                 '5', NOW()),
       ('fee_rate_cds-vinyl',             '5', NOW()),
       ('fee_rate_beauty-personal-care',  '5', NOW()),
-      ('fee_rate_baby-products',         '5', NOW()),
       ('fee_rate_health-household',      '5', NOW()),
       ('fee_rate_arts-crafts-sewing',    '5', NOW()),
       ('fee_rate_appliances',            '5', NOW()),

@@ -1,3 +1,4 @@
+import { SupplierReviewPanel, type SupplierFeedback } from "@/components/SupplierReviewPanel";
 import { useState, useEffect, useCallback } from "react";
 import { useParams, Link, useLocation } from "wouter";
 import {
@@ -11,7 +12,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useAuth as useClerkAuth } from "@clerk/react";
 
 type Bid = { id: string; bidder_name: string; bidder_email: string; amount: string; created_at: string };
-type Auction = {
+type Auction = SupplierFeedback & {
   marketplace_region?: string;
   id: string; title: string; description: string | null; images: string[];
   category: string | null; condition: string; seller_name: string; seller_email: string;
@@ -430,6 +431,7 @@ export function AuctionDetailPage() {
           </div>
         </div>
       </main>
+      {auction && <SupplierReviewPanel key={auction.id} {...auction} reviewEndpoint={"/api/auctions/"+encodeURIComponent(String(auction.id))+"/supplier-reviews"}/>}
       <Footer />
     </div>
   );

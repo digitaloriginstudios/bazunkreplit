@@ -1,3 +1,4 @@
+import { SupplierReviewPanel, type SupplierFeedback } from "@/components/SupplierReviewPanel";
 import { useAuth as useClerkAuth } from "@clerk/react";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, Link, useLocation } from "wouter";
@@ -11,7 +12,9 @@ import { Footer } from "@/components/Footer";
 import { useCurrency } from "@/context/CurrencyContext";
 import { useAuth } from "@/context/AuthContext";
 
-type FlashSale = {
+type FlashVariant = {variant_sku:string;label:string;image:string|null;original_price:string;sale_price:string;currency:string;available_quantity:number};
+type FlashSale = SupplierFeedback & {
+  variations?:FlashVariant[]; variation_checkout_enabled?:boolean;
   id: string; seller_name: string; seller_email: string;
   title: string; description: string | null; image: string | null; category: string | null;
   original_price: string; sale_price: string; discount_percent: number;
@@ -150,6 +153,7 @@ export function FlashSaleDetailPage() {
       window.location.assign(data.url);
     }catch(error){setCheckoutError(error instanceof Error?error.message:"Checkout unavailable");setCheckoutBusy(false);}
   }
+  const [selectedSku,setSelectedSku]=useState("");
   const [sale, setSale] = useState<FlashSale | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -163,7 +167,7 @@ export function FlashSaleDetailPage() {
       const res = await fetch(`/api/flash-sales/${id}`);
       if (res.status === 404) { setError("Flash sale not found"); return; }
       if (!res.ok) throw new Error();
-      setSale(await res.json());
+      setSale(await res.json()); setSelectedSku("");
     } catch { setError("Failed to load flash sale"); }
     finally { setLoading(false); }
   }, [id]);
@@ -205,8 +209,12 @@ export function FlashSaleDetailPage() {
     </div>
   );
 
-  const orig = parseFloat(sale.original_price);
-  const sp = parseFloat(sale.sale_price);
+  const variants=sale.variations ?? [];
+  const selected=variants.find(v=>v.variant_sku===selectedSku);
+  const orig = Number(selected?.original_price ?? sale.original_price);
+  const sp = Number(selected?.sale_price ?? sale.sale_price);
+  const displayPrice=(amount:number)=>selected ? new Intl.NumberFormat("en-GB",{style:"currency",currency:selected.currency==="USD"?"USD":"GBP"}).format(amount):formatPrice(amount);
+  const displayImage=selected?.image || sale.image;
   const isOwnSale = user?.email === sale.seller_email;
   const isActive = sale.status === "active";
   const isUpcoming = sale.status === "upcoming";
@@ -234,8 +242,8 @@ export function FlashSaleDetailPage() {
           {/* Left */}
           <div className="lg:col-span-2 space-y-5">
             <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden aspect-[16/9]">
-              {sale.image ? (
-                <img src={sale.image} alt={sale.title} className="w-full h-full object-cover" />
+              {displayImage ? (
+                <img src={displayImage} alt={sale.title} className="w-full h-full object-cover" />
               ) : (
                 <div className="w-full h-full flex flex-col items-center justify-center text-gray-200">
                   <Zap className="w-16 h-16" />
@@ -289,21 +297,28 @@ export function FlashSaleDetailPage() {
             <BigCountdownBanner sale={sale} />
 
             <div className="bg-white rounded-2xl border border-gray-100 p-5">
+              {variants.length>0 && <label className="block mb-4 text-sm font-semibold text-gray-900">Choose variation
+                <select value={selectedSku} onChange={e=>setSelectedSku(e.target.value)} className="mt-2 w-full rounded-lg border border-gray-400 bg-white p-3 text-gray-900">
+                  <option value="">Select size, colour or model</option>
+                  {variants.map(v=><option key={v.variant_sku} value={v.variant_sku} disabled={Number(v.available_quantity)<=0}>{v.label} — {v.currency} {v.sale_price}{Number(v.available_quantity)<=0?" (sold out)":""}</option>)}
+                </select>
+                {selected && <span className="block mt-2">{selected.available_quantity} available</span>}
+              </label>}
               <div className="text-center mb-5">
                 <p className="text-xs text-gray-400 mb-1">Flash sale price</p>
-                <p className={`text-4xl font-black ${isLightning ? "text-red-600" : "text-[#F26B21]"}`}>{formatPrice(sp)}</p>
+                <p className={`text-4xl font-black ${isLightning ? "text-red-600" : "text-[#F26B21]"}`}>{displayPrice(sp)}</p>
                 <div className="flex items-center justify-center gap-2 mt-2">
-                  <p className="text-base text-gray-400 line-through">{formatPrice(orig)}</p>
+                  <p className="text-base text-gray-400 line-through">{displayPrice(orig)}</p>
                   <span className="text-sm font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full flex items-center gap-1">
-                    <TrendingDown className="w-3 h-3" /> Save {formatPrice(orig - sp)}
+                    <TrendingDown className="w-3 h-3" /> Save {displayPrice(orig - sp)}
                   </span>
                 </div>
               </div>
 
               {isActive && !isOwnSale && (
                 <div className="space-y-2">
-                  <button type="button" disabled={checkoutBusy} onClick={buySale} className="w-full py-3 rounded-xl bg-[#F26B21] text-white font-black disabled:opacity-50">
-                    {checkoutBusy ? "Opening secure checkout…" : "Buy now securely"}
+                  <button type="button" disabled={checkoutBusy || variants.length>0} onClick={buySale} className="w-full py-3 rounded-xl bg-[#F26B21] text-white font-black disabled:opacity-50">
+                    {variants.length>0 ? "Variation purchasing not yet available" : checkoutBusy ? "Opening secure checkout…" : "Buy now securely"}
                   </button>
                   {checkoutError && <p role="alert" className="text-sm font-semibold text-red-700">{checkoutError}</p>}
                 </div>
@@ -339,15 +354,16 @@ export function FlashSaleDetailPage() {
             </div>
 
             <div className="bg-gray-50 rounded-2xl p-4 space-y-2 text-xs text-gray-500">
-              <div className="flex justify-between"><span>Original price</span><span className="font-semibold text-gray-700">{formatPrice(orig)}</span></div>
-              <div className="flex justify-between"><span>Sale price</span><span className={`font-semibold ${isLightning ? "text-red-600" : "text-[#F26B21]"}`}>{formatPrice(sp)}</span></div>
-              <div className="flex justify-between"><span>You save</span><span className="font-semibold text-emerald-600">{formatPrice(orig - sp)} ({sale.discount_percent}%)</span></div>
+              <div className="flex justify-between"><span>Original price</span><span className="font-semibold text-gray-700">{displayPrice(orig)}</span></div>
+              <div className="flex justify-between"><span>Sale price</span><span className={`font-semibold ${isLightning ? "text-red-600" : "text-[#F26B21]"}`}>{displayPrice(sp)}</span></div>
+              <div className="flex justify-between"><span>You save</span><span className="font-semibold text-emerald-600">{displayPrice(orig - sp)} ({sale.discount_percent}%)</span></div>
               <div className="border-t border-gray-200 pt-2 flex justify-between"><span>Starts</span><span className="font-semibold text-gray-700">{new Date(sale.starts_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span></div>
               <div className="flex justify-between"><span>Ends</span><span className="font-semibold text-gray-700">{new Date(sale.ends_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span></div>
             </div>
           </div>
         </div>
       </main>
+      {sale && <SupplierReviewPanel key={sale.id} {...sale} reviewEndpoint={"/api/flash-sales/"+encodeURIComponent(String(sale.id))+"/supplier-reviews"}/>}
       <Footer />
     </div>
   );

@@ -1,3 +1,4 @@
+import { cataloguePrice, catalogueUsdRate } from "../lib/cataloguePriceSort.js";
 import { featureEnabled } from "../lib/featureFlags.js";
 import { minimumBid, canAcceptBid } from "../lib/auctionRules.js";
 import { recordCreditEconomy } from "../lib/creditEconomy.js";
@@ -87,7 +88,9 @@ const VALID_STATUSES = ["active", "ended", "cancelled"];
 
 router.get("/auctions", async (req, res) => {
   const { status = "active", category, sort = "ending", limit = "40", offset = "0" } = req.query as Record<string, string>;
-  const orderClause = sort === "newest" ? sql`ORDER BY created_at DESC` : sql`ORDER BY end_time ASC`;
+  const comparablePrice = cataloguePrice(sql`COALESCE(current_bid,starting_bid)`, sql`currency`, await catalogueUsdRate(req.query.sort));
+  const sortOrders: Record<string, ReturnType<typeof sql>> = {price_asc:sql`${comparablePrice} ASC NULLS LAST, id ASC`,price_desc:sql`${comparablePrice} DESC NULLS LAST, id ASC`,newest:sql`created_at DESC,id ASC`,oldest:sql`created_at ASC,id ASC`,az:sql`LOWER(title) ASC,id ASC`,za:sql`LOWER(title) DESC,id ASC`,ending:sql`end_time ASC,id ASC`,ending_latest:sql`end_time DESC,id ASC`,bids:sql`bid_count DESC,id ASC`};
+  const orderClause = sql`ORDER BY ${sortOrders[sort] || sortOrders.ending}`;
   const region = req.query.region;
   if (region !== undefined && region !== "uk" && region !== "us") {
     res.status(400).json({ error: "Invalid marketplace region; use uk or us" });
@@ -142,6 +145,18 @@ router.get("/auctions/:id/payment-eligibility", async (req,res) => {
   res.json({eligible:eligible && !orders?.rows.length});
 });
 
+
+router.get("/auctions/:id/supplier-reviews",async(req,res)=>{
+ const page=Number(req.query.page??1),rating=Number(req.query.rating??0);
+ if(!Number.isSafeInteger(page)||page<1||page>10000||!Number.isInteger(rating)||rating<0||rating>5){res.status(400).json({error:"Invalid filters"});return;}
+ try{
+ const sort=String(req.query.sort??"newest"),variation=String(req.query.variation??"").slice(0,200);
+ const order=sort==="oldest"?sql`r.reviewed_at ASC NULLS LAST,r.id ASC`:sort==="highest"?sql`r.rating DESC,r.id DESC`:sort==="lowest"?sql`r.rating ASC,r.id DESC`:sql`r.reviewed_at DESC NULLS LAST,r.id DESC`;
+ const result=await db.execute(sql`SELECT r.id::text,r.rating,r.review_text,r.translated_text,r.original_language,r.variation_label,r.reviewed_at,(SELECT COALESCE(jsonb_agg(jsonb_build_object('type',m.media_type,'url',m.source_url)),'[]'::jsonb) FROM supplier_review_media m WHERE m.review_id=r.id AND m.publication_allowed AND m.source_url ~ '^https://([a-zA-Z0-9-]+[.])*(alicdn[.]com|aliexpress-media[.]com)/') AS media FROM listing_sale_conversions c JOIN supplier_review_listing_links l ON l.listing_id=c.listing_id JOIN supplier_reviews r USING(provider,external_product_id) WHERE c.sale_id=${req.params.id} AND c.kind='auction' AND l.provider='aliexpress' AND r.publication_allowed AND r.moderation_status='approved' AND (${rating}=0 OR r.rating=${rating}) AND (${variation}='' OR r.variation_label=${variation}) ORDER BY ${order} LIMIT 21 OFFSET ${(page-1)*20}`);
+ res.json({reviews:result.rows.slice(0,20),page,hasMore:result.rows.length>20});
+ }catch{res.status(500).json({error:"Unable to load reviews"});}
+});
+
 router.get("/auctions/:id", async (req, res) => {
   const { id } = req.params;
   const auctionRes = await db.execute(sql`SELECT * FROM auctions WHERE NOT EXISTS (SELECT 1 FROM site_settings cv WHERE cv.value='false' AND cv.key='category_visible_' || COALESCE(category,'')) AND id = ${id}`);
@@ -150,7 +165,16 @@ router.get("/auctions/:id", async (req, res) => {
   const refreshed = await db.execute(sql`SELECT * FROM auctions WHERE id = ${id}`);
   const a = refreshed.rows[0] as Record<string, unknown>;
   const bidsRes = await db.execute(sql`SELECT * FROM bids WHERE auction_id = ${id} ORDER BY created_at DESC LIMIT 30`);
-  res.json({ ...publicAuction(a), bids: bidsRes.rows.map(b => publicBid(b as Record<string, unknown>)) });
+  let supplierReviewSummary: unknown=null;
+  let supplierReviews: unknown[]=[];
+  try{
+    const source=(await db.execute(sql`SELECT listing_id FROM listing_sale_conversions WHERE kind='auction' AND sale_id=${req.params.id} LIMIT 1`)).rows[0];
+    if(source){
+      supplierReviewSummary=(await db.execute(sql`SELECT s.rating,s.review_count FROM supplier_review_listing_links l JOIN supplier_review_summaries s USING(provider,external_product_id) WHERE l.listing_id=${source.listing_id} AND l.provider='aliexpress'`)).rows[0]??null;
+      supplierReviews=(await db.execute(sql`SELECT r.id::text,r.rating,r.review_text,r.translated_text,r.original_language, (SELECT COALESCE(jsonb_agg(jsonb_build_object('type',m.media_type,'url',m.source_url) ORDER BY m.id),'[]'::jsonb) FROM supplier_review_media m WHERE m.review_id=r.id AND m.publication_allowed=true AND m.source_url ~ '^https://([a-zA-Z0-9-]+\\.)*(alicdn\\.com|aliexpress-media\\.com)/') AS media,r.variation_label,r.reviewed_at FROM supplier_review_listing_links l JOIN supplier_reviews r USING(provider,external_product_id) WHERE l.listing_id=${source.listing_id} AND l.provider='aliexpress' AND r.publication_allowed AND r.moderation_status='approved' ORDER BY r.reviewed_at DESC NULLS LAST,r.id DESC LIMIT 50`)).rows;
+    }
+  }catch{/* Optional review data must not block sale detail. */}
+  res.json({supplierReviewSummary,supplierReviews, ...publicAuction(a), bids: bidsRes.rows.map(b => publicBid(b as Record<string, unknown>)) });
 });
 
 router.post("/auctions", async (req, res) => {
@@ -313,7 +337,9 @@ router.patch("/auctions/:id/cancel", async (req, res) => {
 });
 
 router.get("/admin/auctions", requireAdmin, async (req, res) => {
-  const rows = await db.execute(sql`SELECT * FROM auctions ORDER BY created_at DESC LIMIT 200`);
+  const comparablePrice = cataloguePrice(sql`COALESCE(current_bid,starting_bid)`, sql`currency`, await catalogueUsdRate(req.query.sort));
+  const sortOrders: Record<string, ReturnType<typeof sql>> = {price_asc:sql`${comparablePrice} ASC NULLS LAST, id ASC`,price_desc:sql`${comparablePrice} DESC NULLS LAST, id ASC`,newest:sql`created_at DESC,id ASC`,oldest:sql`created_at ASC,id ASC`,az:sql`LOWER(title) ASC,id ASC`,za:sql`LOWER(title) DESC,id ASC`,ending:sql`end_time ASC,id ASC`,ending_latest:sql`end_time DESC,id ASC`,bids:sql`bid_count DESC,id ASC`};
+  const rows = await db.execute(sql`SELECT * FROM auctions ORDER BY ${sortOrders[String(req.query.sort)] || sortOrders.newest} LIMIT 200`);
   res.json(rows.rows);
 });
 

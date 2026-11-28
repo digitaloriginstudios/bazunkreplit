@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS supplier_review_api_usage (usage_day date PRIMARY KEY, requests integer NOT NULL CHECK(requests BETWEEN 0 AND 100));

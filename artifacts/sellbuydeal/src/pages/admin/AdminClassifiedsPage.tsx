@@ -79,6 +79,7 @@ export function AdminClassifiedsPage() {
   const [ads, setAds] = useState<ClassifiedRow[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
+  const [sort,setSort]=useState("newest");
   const [tableSearch, setTableSearch] = useState("");
   const [tableRegion, setTableRegion] = useState<"all" | "uk" | "us">("all");
   const [loading, setLoading] = useState(false);
@@ -89,7 +90,7 @@ export function AdminClassifiedsPage() {
     try {
       const params = new URLSearchParams({
         limit: String(PAGE_SIZE),
-        offset: String(page * PAGE_SIZE),
+        offset: String(page * PAGE_SIZE), sort,
         ...(tableSearch ? { search: tableSearch } : {}),
         ...(tableRegion !== "all" ? { region: tableRegion } : {}),
       });
@@ -102,7 +103,7 @@ export function AdminClassifiedsPage() {
     } finally {
       setLoading(false);
     }
-  }, [authFetch, page, tableSearch, tableRegion]);
+  }, [authFetch, page, tableSearch, tableRegion, sort]);
 
   useEffect(() => { loadAds(); }, [loadAds]);
 
@@ -190,6 +191,7 @@ export function AdminClassifiedsPage() {
 
   return (
     <AdminLayout>
+      <label className="inline-flex items-center gap-2 text-sm font-bold">Sort by <select aria-label="Sort by" value={sort} onChange={e=>{setSort(e.target.value);setPage(0);}} className="rounded border border-slate-400 !bg-white p-2 !text-slate-950"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option><option value="az">Title A–Z</option><option value="za">Title Z–A</option></select></label>
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-xl font-black text-gray-900">Classifieds Importer</h1>

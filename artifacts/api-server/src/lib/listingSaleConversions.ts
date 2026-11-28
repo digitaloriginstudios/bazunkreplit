@@ -4,12 +4,15 @@ import { sql } from "drizzle-orm";
 import { categoryVisibility } from "./listingVisibility.js";
 import { ensureFeeSchema } from "./checkoutQuote.js";
 
+import { planFlashVariants } from "./flashSaleVariants.js";
+
 export type ConversionSettings = {
   kind: "flash" | "auction";
   ids: number[];
   hours: number;
   percentage: number;
   increment: number;
+  variantSelections?: Record<string,string[]>;
 };
 
 type ListingResult = {
@@ -30,7 +33,7 @@ type SourceListing = {
 };
 
 export async function convertListings(settings: ConversionSettings): Promise<ListingResult[]> {
-  if (settings.kind === "auction") await ensureFeeSchema();
+  if (settings.kind === "auction" || settings.variantSelections) await ensureFeeSchema();
   const visible = await categoryVisibility();
   return db.transaction(async tx => {
     // This uses the same row-lock order as saving a checkout snapshot.
@@ -44,11 +47,11 @@ export async function convertListings(settings: ConversionSettings): Promise<Lis
     if (settings.kind === "flash") {
       const copies = await tx.execute(sql`SELECT c.listing_id, 'flash' AS kind, c.sale_id FROM listing_flash_sale_copies c
         JOIN flash_sales sale ON sale.id=c.sale_id
-        WHERE sale.status IN ('active','upcoming') AND sale.ends_at > NOW() AND c.listing_id = ANY(${"{" + settings.ids.join(",") + "}"}::int[])`);
+        WHERE (sale.status IN ('active','upcoming') AND sale.ends_at > NOW() OR EXISTS (SELECT 1 FROM flash_sale_variations v WHERE v.sale_id=sale.id AND v.sold_quantity<v.allocated_quantity AND v.restored_at IS NULL)) AND c.listing_id = ANY(${"{" + settings.ids.join(",") + "}"}::int[])`);
       for (const copy of copies.rows) converted.set(Number(copy.listing_id), copy);
     }
     // Web and mobile cart sessions can remain payable for up to 24 hours.
-    const recent = settings.kind === "flash" ? [] : (await tx.execute(sql`SELECT DISTINCT unit->>'id' AS id FROM checkout_fee_snapshots s
+    const recent = settings.kind === "flash" && !settings.variantSelections ? [] : (await tx.execute(sql`SELECT DISTINCT unit->>'id' AS id FROM checkout_fee_snapshots s
       CROSS JOIN LATERAL jsonb_array_elements(s.payload->'units') unit
       WHERE s.created_at >= NOW() - INTERVAL '25 hours'
         AND unit->>'id' = ANY(${"{" + settings.ids.join(",") + "}"}::text[])`)).rows;
@@ -70,22 +73,36 @@ export async function convertListings(settings: ConversionSettings): Promise<Lis
       if (checkoutIds.has(listingId)) { skip("A recent checkout may still be payable. Try again after it expires."); continue; }
 
       let specs: Record<string, unknown> = {};
-      try { specs = JSON.parse(row.specifications || "{}") ?? {}; } catch { /* Legacy free-text specifications. */ }
+      try { const parsed = typeof row.specifications === "string" ? JSON.parse(row.specifications || "{}") : row.specifications; if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) specs = parsed; } catch { /* Legacy free-text specifications. */ }
       if (specs.demo_creator === true || specs.demo_creator === "true") { skip("Demo listings cannot be converted."); continue; }
-      if ([specs.aliexpress_options, specs.variants].some(value => Array.isArray(value) && value.length)) {
+      const hasVariants = [specs.aliexpress_options, specs.variants].some(value => Array.isArray(value) && value.length);
+      if (hasVariants && (settings.kind !== "flash" || !settings.variantSelections?.[String(listingId)]?.length)) {
         skip("Special sales require a single product option."); continue;
       }
       if (settings.kind === "auction" && Number(row.quantity) !== 1) {
         skip("Auction conversion needs exactly one unit in stock."); continue;
       }
       const source = String(specs.source ?? "");
-      const region = specs.marketplace_region ?? (["Amazon UK", "eBay UK"].includes(source) ? "uk"
-        : ["Amazon US", "eBay US"].includes(source) ? "us" : null);
-      const currency = row.currency?.toUpperCase();
+      const currency = row.currency?.trim().toUpperCase();
+      const explicitRegion = String(specs.marketplace_region ?? "").trim().toLowerCase();
+      const region = explicitRegion === "uk" || explicitRegion === "us" ? explicitRegion
+        : ["Amazon UK", "eBay UK"].includes(source) ? "uk"
+        : ["Amazon US", "eBay US"].includes(source) ? "us"
+        : currency === "GBP" ? "uk" : currency === "USD" ? "us" : null;
       if ((region !== "uk" && region !== "us") || (currency !== "GBP" && currency !== "USD")) {
         skip("Set a supported marketplace and currency first."); continue;
       }
-      const priceMinor = Math.round(Number(row.price) * 100);
+      let variants: ReturnType<typeof planFlashVariants> = [];
+      if(hasVariants){
+        try { variants=planFlashVariants(specs,currency,settings.percentage,settings.variantSelections?.[String(listingId)],1); }
+        catch { skip("Selected variations are no longer eligible."); continue; }
+        if(!variants.length){skip("No eligible variations.");continue;}
+        if(Number(row.quantity)<variants.length){skip("Insufficient aggregate listing stock.");continue;}
+        const table=(await tx.execute(sql`SELECT to_regclass('public.flash_sale_variations') AS name`)).rows[0]?.name;
+        if(!table){skip("Variation database migration required.");continue;}
+      }
+      const cheapest=variants.reduce<(typeof variants)[number]|undefined>((best,v)=>!best||Number(v.salePrice)<Number(best.salePrice)?v:best,undefined);
+      const priceMinor = Math.round(Number(cheapest?.originalPrice ?? row.price) * 100);
       const amountMinor = Math.round(priceMinor * (settings.kind === "flash" ? 100 - settings.percentage : settings.percentage) / 100);
       if (!Number.isSafeInteger(priceMinor) || amountMinor < 1 || (settings.kind === "flash" && amountMinor >= priceMinor)) {
         skip("The chosen percentage does not produce a valid price."); continue;
@@ -99,8 +116,17 @@ export async function convertListings(settings: ConversionSettings): Promise<Lis
           (id,seller_email,seller_name,title,description,image,category,original_price,sale_price,discount_percent,
             starts_at,ends_at,status,sale_type,marketplace_region,currency,created_at,updated_at)
           VALUES (${saleId},${row.seller_email},${sellerName},${row.title},${row.description},${row.image},${row.category},
-            ${row.price},${amount},${Math.round((priceMinor-amountMinor)*100/priceMinor)},
+            ${cheapest?.originalPrice ?? row.price},${amount},${Math.round((priceMinor-amountMinor)*100/priceMinor)},
             NOW(),${end},'active','standard',${region},${currency},NOW(),NOW())`);
+        // Transfer inventory under the existing source listing row lock.
+        if(variants.length){
+          const key=Array.isArray(specs.aliexpress_options) && specs.aliexpress_options.length ? "aliexpress_options" : "variants";
+          const selected=new Set(variants.map(v=>v.sku));
+          const options=(specs[key] as Array<Record<string,unknown>>).map(v=>selected.has(String(v.sku).trim()) ? {...v,quantity:Number(v.quantity)-1}:v);
+          const remaining=Number(row.quantity)-variants.length;
+          await tx.execute(sql`UPDATE listings SET specifications=${JSON.stringify({...specs,[key]:options})},quantity=${remaining},updated_at=NOW() WHERE id=${listingId}`);
+        }
+        for(const v of variants) await tx.execute(sql`INSERT INTO flash_sale_variations (sale_id,variant_sku,source_listing_id,label,image,original_price,sale_price,currency,allocated_quantity,supplier_sku) VALUES (${saleId},${v.sku},${listingId},${v.label},${v.image},${v.originalPrice},${v.salePrice},${currency},1,${v.supplierSku})`);
       } else {
         const gallery = Array.isArray(specs.admin_gallery_images)
           ? specs.admin_gallery_images.filter((image): image is string => typeof image === "string") : [];
@@ -119,7 +145,7 @@ export async function convertListings(settings: ConversionSettings): Promise<Lis
         await tx.execute(sql`INSERT INTO listing_sale_conversions (listing_id,kind,sale_id) VALUES (${listingId},'auction',${saleId})`);
         await tx.execute(sql`UPDATE listings SET status='inactive', quantity=0, updated_at=NOW() WHERE id=${listingId}`);
       }
-      results.push({ listingId, status: "converted", kind: settings.kind, saleId, amount, currency });
+      results.push({ listingId, status: "converted", kind: settings.kind, saleId, amount, currency, ...(hasVariants ? {reason:"Published variation sale; purchasing remains disabled pending checkout verification."} : {}) });
     }
     return results;
   });

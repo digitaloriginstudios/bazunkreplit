@@ -175,6 +175,7 @@ const AdminSettingsPage = React.lazy(() => import("@/pages/admin/AdminSettingsPa
 const AdminDesignSystemPage = React.lazy(() => import("@/pages/admin/AdminDesignSystemPage").then(module => ({ default: module.AdminDesignSystemPage })));
 const AdminEmailsPage = React.lazy(() => import("@/pages/admin/AdminEmailsPage").then(module => ({ default: module.AdminEmailsPage })));
 const AdminProductsPage = React.lazy(() => import("@/pages/admin/AdminProductsPage").then(module => ({ default: module.AdminProductsPage })));
+const AdminSupplierReviewsPage = React.lazy(() => import("@/pages/admin/AdminSupplierReviewsPage").then(module => ({ default: module.AdminSupplierReviewsPage })));
 const AdminListingsPage = React.lazy(() => import("@/pages/admin/AdminListingsPage").then(module => ({ default: module.AdminListingsPage })));
 const AdminCategoryManagerPage = React.lazy(() => import("@/pages/admin/AdminCategoryManagerPage").then(module => ({ default: module.AdminCategoryManagerPage })));
 const AdminImportsPage = React.lazy(() => import("@/pages/admin/AdminImportsPage").then(module => ({ default: module.AdminImportsPage })));
@@ -539,7 +540,9 @@ function Router() {
       <Route path="/admin/feature-toggles" component={AdminFeatureFlagsPage} />
       <Route path="/admin/feature-flags">{() => { window.location.replace("/admin/feature-toggles"); return null; }}</Route>
       <Route path="/admin/products"><Redirect to="/admin/listings" /></Route>
+      <Route path="/admin/supplier-reviews" component={AdminSupplierReviewsPage} />
       <Route path="/admin/listings" component={AdminListingsPage} />
+      <Route path="/admin/category-auditor" component={AdminListingsPage} />
       <Route path="/admin/listings/categories"><Redirect to="/admin/categories" /></Route>
       <Route path="/admin/categories" component={AdminCategoryManagerPage} />
       <Route path="/admin/imports" component={AdminImporterOverviewPage} />

@@ -32,6 +32,7 @@ const NAV = [
   { label: "Seller Compliance", href: "/admin/seller-compliance", icon: ShieldCheck },
   { label: "TrustProof", href: "/admin/trust-proof", icon: ShieldCheck },
   { label: "Listings", href: "/admin/listings", icon: Package },
+  { label: "Category Auditor", href: "/admin/category-auditor", icon: Package },
   { label: "Categories", href: "/admin/categories", icon: FolderTree },
   { label: "Importer Control", href: "/admin/importer-control", icon: Package },
   { label: "Snap & Sell AI", href: "/admin/snap-sell", icon: Camera },
@@ -41,6 +42,7 @@ const NAV = [
   { label: "Importers", href: "/admin/imports", icon: ArrowDownToLine },
   { label: "Amazon", href: "/admin/importers/amazon", icon: ArrowDownToLine },
   { label: "eBay", href: "/admin/importers/ebay", icon: ArrowDownToLine },
+  { label: "AliExpress Reviews", href: "/admin/supplier-reviews", icon: ArrowDownToLine },
   { label: "AliExpress", href: "/admin/importers/aliexpress", icon: ArrowDownToLine },
   { label: "Gumtree", href: "/admin/importers/gumtree", icon: ArrowDownToLine },
   { label: "General Settings", href: "/admin/importers/settings", icon: ArrowDownToLine },
@@ -73,7 +75,7 @@ const NAV = [
 ];
 
 const NAV_GROUPS = [
- {id:"listings",label:"Listings",href:"/admin/listings",icon:Package,pages:["Listings","Classifieds","Auctions","Flash Sales","Snap & Sell AI","DealPilot","Find It","Demo Creator"]},
+ {id:"listings",label:"Listings",href:"/admin/listings",icon:Package,pages:["Listings","Category Auditor","Classifieds","Auctions","Flash Sales","Snap & Sell AI","DealPilot","Find It","Demo Creator"]},
  {id:"categories",label:"Categories & Taxonomy",href:"/admin/categories",icon:FolderTree,pages:["Categories"]},
  {id:"orders",label:"Orders",href:"/admin/orders",icon:ShoppingCart,pages:["Orders","Disputes","Returns"]},
  {id:"customers",label:"Customers",href:"/admin/users",icon:Users,pages:["Users"]},
@@ -83,7 +85,7 @@ const NAV_GROUPS = [
  {id:"advertising",label:"Advertising",href:"/admin/advertising",icon:Megaphone,pages:["Advertising"]},
  {id:"content",label:"Content",href:"/admin/content",icon:FileText,pages:["Content","Email Templates","Shorts moderation","Social discovery"]},
  {id:"design",label:"Design Center",href:"/admin/design-system",icon:Palette,pages:["Design Center"]},
- {id:"importers",label:"Importers",href:"/admin/imports",icon:ArrowDownToLine,pages:["Importers","Amazon","eBay","AliExpress","Gumtree","General Settings","Apply Update to All","Importer Control"]},
+ {id:"importers",label:"Importers",href:"/admin/imports",icon:ArrowDownToLine,pages:["Importers","Amazon","eBay","AliExpress","AliExpress Reviews","Gumtree","General Settings","Apply Update to All","Importer Control"]},
  {id:"analytics",label:"Analytics",href:"/admin/analytics",icon:BarChart3,pages:["Analytics"]},
  {id:"settings",label:"Settings",href:"/admin/settings-overview",icon:Settings,pages:["International Marketplace","Settings Overview","Settings","Feature Toggles","System Status","Audit Log","Support","Chatwoot Settings"]}
 ] as const;

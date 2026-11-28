@@ -1,3 +1,4 @@
+import { cataloguePrice, catalogueUsdRate } from "../lib/cataloguePriceSort.js";
 import { categoryVisibility, listingRegionFilter } from "../lib/listingVisibility.js";
 import { listingShipping as globalListingShipping, shippingCountry as globalShippingCountry, shipsToCountry as globalShipsToCountry } from "../lib/listingShipping.js";
 import { featureEnabled } from "../lib/featureFlags.js";
@@ -218,9 +219,11 @@ router.get("/listings", async (req, res) => {
     }
     const baseFilters = and(...clauses);
     const filters = and(baseFilters, conditionValues.length ? inArray(listingsTable.condition, conditionValues) : undefined);
-    const ordering = collection === "trending" ? sql`COALESCE(${listingsTable.views},0) + 3 * COALESCE(${listingsTable.watchers},0) DESC` : sort === "price-asc" || sort === "price-lowest" ? sql`${listingsTable.price}::numeric ASC`
-      : sort === "price-desc" ? sql`${listingsTable.price}::numeric DESC`
-      : sort === "views" ? sql`${listingsTable.views} DESC` : desc(listingsTable.createdAt);
+    const usdRate = await catalogueUsdRate(sort);
+    const comparablePrice = cataloguePrice(sql`${listingsTable.price}`, sql`${listingsTable.currency}`, usdRate, sql`${listingsTable.priceGbp}`);
+    const ordering = collection === "trending" && (!sort || sort === "newest") ? sql`COALESCE(${listingsTable.views},0) + 3 * COALESCE(${listingsTable.watchers},0) DESC` : sort === "price-asc" || sort === "price-lowest" ? sql`${comparablePrice} ASC NULLS LAST`
+      : sort === "price-desc" ? sql`${comparablePrice} DESC NULLS LAST`
+      : sort === "oldest" ? sql`${listingsTable.createdAt} ASC` : sort === "az" ? sql`LOWER(${listingsTable.title}) ASC` : sort === "za" ? sql`LOWER(${listingsTable.title}) DESC` : sort === "views" ? sql`${listingsTable.views} DESC` : desc(listingsTable.createdAt);
 
     // Browse/list views only need card fields. Avoid sending large description, tags,
     // specifications and other detail-only columns for every listing.
@@ -417,6 +420,22 @@ router.get("/seo/product-sitemap.xml",async(req,res)=>{
  }catch(e){console.error("SEO sitemap",e);res.status(503).send("Sitemap unavailable");}
 });
 
+
+router.get("/listings/:id/supplier-reviews",async(req,res)=>{
+ const id=String(req.params.id),page=Number(req.query.page??1),rating=Number(req.query.rating??0);
+ if(!Number.isSafeInteger(page)||page<1||page>10000||!Number.isInteger(rating)||rating<0||rating>5){res.status(400).json({error:"Invalid review filters"});return;}
+ try{
+ const visibility=await categoryVisibility();
+ const rows=await db.select({id:listingsTable.id}).from(listingsTable).where(and(sql`(public_url_token=${id} OR public_id=${id} OR id::text=${id})`,eq(listingsTable.status,"active"),visibility)).limit(1);
+ if(!rows.length){res.status(404).json({error:"Listing unavailable"});return;}
+ const sort=String(req.query.sort??"newest");
+ const order=sort==="oldest"?sql`r.reviewed_at ASC NULLS LAST,r.id ASC`:sort==="highest"?sql`r.rating DESC,r.id DESC`:sort==="lowest"?sql`r.rating ASC,r.id DESC`:sql`r.reviewed_at DESC NULLS LAST,r.id DESC`;
+ const variation=String(req.query.variation??"").slice(0,200);
+ const result=await db.execute(sql`SELECT r.id::text,r.rating,r.review_text,r.translated_text,r.original_language,r.variation_label,r.reviewed_at,(SELECT COALESCE(jsonb_agg(jsonb_build_object('type',m.media_type,'url',m.source_url) ORDER BY m.id),'[]'::jsonb) FROM supplier_review_media m WHERE m.review_id=r.id AND m.publication_allowed AND m.source_url ~ '^https://([a-zA-Z0-9-]+\\.)*(alicdn\\.com|aliexpress-media\\.com)/') AS media FROM supplier_review_listing_links l JOIN supplier_reviews r USING(provider,external_product_id) WHERE l.listing_id=${rows[0].id} AND l.provider='aliexpress' AND r.publication_allowed AND r.moderation_status='approved' AND (${rating}=0 OR r.rating=${rating}) AND (${variation}='' OR r.variation_label=${variation}) ORDER BY ${order} LIMIT 21 OFFSET ${(page-1)*20}`);
+ res.json({reviews:result.rows.slice(0,20),page,hasMore:result.rows.length>20});
+ }catch{res.status(500).json({error:"Unable to load reviews"});}
+});
+
 router.get("/listings/:id", async (req, res) => {
   try {
     const rawId = decodeURIComponent(req.params.id).trim();
@@ -489,7 +508,15 @@ router.get("/listings/:id", async (req, res) => {
         ORDER BY id LIMIT 200
       `)).rows;
     }
-    res.json(normalizeListingMedia({ ...withPromo, aliExpressOptions, publicUrlToken:tokenResult.rows[0]?.public_url_token ?? null, sellerVerified }));
+    let supplierReviewSummary: unknown = null;
+    let supplierReviews: unknown[] = [];
+    try {
+      if(row.status==="active"){
+        supplierReviewSummary=(await db.execute(sql`SELECT s.rating,s.review_count,s.fetched_at FROM supplier_review_listing_links l JOIN supplier_review_summaries s USING(provider,external_product_id) WHERE l.listing_id=${row.id} AND l.provider='aliexpress'`)).rows[0]??null;
+        supplierReviews=(await db.execute(sql`SELECT r.id::text,r.rating,r.review_text,r.translated_text,r.original_language, (SELECT COALESCE(jsonb_agg(jsonb_build_object('type',m.media_type,'url',m.source_url) ORDER BY m.id),'[]'::jsonb) FROM supplier_review_media m WHERE m.review_id=r.id AND m.publication_allowed=true AND m.source_url ~ '^https://([a-zA-Z0-9-]+\\.)*(alicdn\\.com|aliexpress-media\\.com)/') AS media,r.reviewer_alias,r.variation_label,r.reviewed_at FROM supplier_review_listing_links l JOIN supplier_reviews r USING(provider,external_product_id) WHERE l.listing_id=${row.id} AND l.provider='aliexpress' AND r.publication_allowed=true AND r.moderation_status='approved' ORDER BY r.reviewed_at DESC NULLS LAST,r.id DESC LIMIT 50`)).rows;
+      }
+    }catch{/* Reviews must not prevent listing display. */}
+    res.json(normalizeListingMedia({ ...withPromo, supplierReviewSummary, supplierReviews, aliExpressOptions, publicUrlToken:tokenResult.rows[0]?.public_url_token ?? null, sellerVerified }));
   } catch (err) {
     console.error("Error fetching listing:", err);
     res.status(500).json({ error: "internal_server_error", message: String(err) });

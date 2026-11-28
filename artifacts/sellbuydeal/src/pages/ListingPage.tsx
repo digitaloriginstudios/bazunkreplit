@@ -1,3 +1,4 @@
+import { SupplierReviewPanel, type SupplierFeedback } from "@/components/SupplierReviewPanel";
 import { AddToCollection } from "@/components/AddToCollection";
 import { useToast } from "@/hooks/use-toast";
 import { shippingCountries, shippingCountryLabel, shippingZoneLabel, shipsToCountry } from "@/lib/listingShipping";
@@ -77,7 +78,7 @@ function normaliseCondition(raw: unknown): string {
 
 type SpecRow = { key: string; value: string };
 type SupplierOption = { sku: string; label: string; quantity: number; price: number; priceGbp: number | null; image?: string | null };
-type ApiListingExtra = { listingVideo?: { src: string; embedded: boolean }; supplierOptions?: SupplierOption[]; _publicUrlToken?: string | null; _gallery?: string[]; _sellerEmail?: string; _sellerName?: string; _sellerUsername?: string; _publicId?: string | null; _promotions?: string[]; _tags?: string[]; _specifications?: SpecRow[]; subcategory?: string; extra_categories?: string; shipOrigin?: string; shipOriginOther?: string; shipZone?: string; carrier?: string; shippingPrice?: number; handlingCharge?: number; quantity?: number; sku?: string; listingCurrency?: string; isAliExpress?: boolean; aliExpressOptions?: { token: string; label: string; quantity: number | null }[]; dispatchTime?: string; deliveryEstimate?: string };
+type ApiListingExtra = SupplierFeedback & { supplierReviewSummary?: {rating: string | number | null; review_count: number | null}; supplierReviews?: {id:string;rating:number;review_text:string;reviewer_alias:string|null;variation_label:string|null;reviewed_at:string|null}[]; listingVideo?: { src: string; embedded: boolean; poster?: string }; supplierOptions?: SupplierOption[]; _publicUrlToken?: string | null; _gallery?: string[]; _sellerEmail?: string; _sellerName?: string; _sellerUsername?: string; _publicId?: string | null; _promotions?: string[]; _tags?: string[]; _specifications?: SpecRow[]; subcategory?: string; extra_categories?: string; shipOrigin?: string; shipOriginOther?: string; shipZone?: string; carrier?: string; shippingPrice?: number; handlingCharge?: number; quantity?: number; sku?: string; listingCurrency?: string; isAliExpress?: boolean; aliExpressOptions?: { token: string; label: string; quantity: number | null }[]; dispatchTime?: string; deliveryEstimate?: string };
 
 const TAG_COLORS = [
   "bg-[#4A5CE8]/10 text-[#4A5CE8]",
@@ -106,11 +107,14 @@ function mapApiToProduct(l: Record<string, unknown>): typeof ALL_PRODUCTS[0] & A
       listingVideo = { src: video.embed, embedded: true };
     }
     isAliExpress = typeof parsed?.source === "string" && parsed.source.toLowerCase() === "aliexpress";
+    if (!listingVideo && isAliExpress && typeof parsed?.supplier_video_url === "string") {
+      try { const u = new URL(parsed.supplier_video_url); if (u.protocol === "https:" && !u.username && !u.password && !u.port && /(^|\.)(alicdn\.com|aliexpress-media\.com|aliexpress\.com)$/i.test(u.hostname) && /\.mp4$/i.test(u.pathname)) listingVideo = {src:u.href,embedded:false,poster:typeof parsed.supplier_video_poster === 'string' && /^https:\/\//i.test(parsed.supplier_video_poster) ? parsed.supplier_video_poster : undefined}; } catch {}
+    }
     supplierOptions = Array.isArray(parsed?.aliexpress_options) ? parsed.aliexpress_options : [];
     dispatchTime = typeof parsed?.dispatch_time === "string" ? parsed.dispatch_time : undefined;
     deliveryEstimate = typeof parsed?.delivery_estimate === "string" ? parsed.delivery_estimate : undefined;
     parsedSpecs = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.details) ? parsed.details : [];
-    gallery = Array.isArray(parsed?.admin_gallery_images) ? parsed.admin_gallery_images.filter((p: unknown) => typeof p === "string").slice(0, 12) : Array.isArray(parsed?.photos) ? parsed.photos.filter((p: unknown) => typeof p === "string").slice(0, 10) : [];
+    gallery = Array.isArray(parsed?.admin_gallery_images) ? parsed.admin_gallery_images.filter((p: unknown) => typeof p === "string").slice(0, 30) : Array.isArray(parsed?.photos) ? parsed.photos.filter((p: unknown) => typeof p === "string").slice(0, 10) : [];
   } catch { parsedSpecs = []; }
   const tagsRaw = typeof l.tags === "string" && l.tags.trim() ? l.tags.split(",").map((t) => t.trim()).filter(Boolean) : undefined;
   return {
@@ -198,7 +202,7 @@ export function ListingPage() {
       setLoading(true);
       fetch(`${API_BASE}/api/listings/${id}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((data) => { if (data?.id) setApiProduct(mapApiToProduct(data)); setLoading(false); })
+        .then((data) => { if (data?.id) setApiProduct({...mapApiToProduct(data),supplierReviewSummary:data.supplierReviewSummary,supplierReviews:Array.isArray(data.supplierReviews)?data.supplierReviews:[]}); setLoading(false); })
         .catch(() => setLoading(false));
     }
   }, [id, staticProduct]);
@@ -608,7 +612,7 @@ export function ListingPage() {
               {richProduct.listingVideo.embedded
                 ? <iframe title="Product video" src={richProduct.listingVideo.src} loading="lazy" allowFullScreen
                     className="aspect-video w-full rounded-lg bg-black" />
-                : <video aria-label="Product video" src={richProduct.listingVideo.src} controls playsInline preload="metadata"
+                : <video aria-label="Product video" src={richProduct.listingVideo.src} poster={richProduct.listingVideo.poster} controls playsInline preload="metadata"
                     className="max-h-96 w-full rounded-lg bg-black" />}
             </section>}
 
@@ -657,6 +661,7 @@ export function ListingPage() {
                     </div>
 
                     {/* Promotional related listings directly beneath the description. */}
+                    {apiProduct && <SupplierReviewPanel key={apiProduct.id} {...apiProduct} reviewEndpoint={API_BASE+"/api/listings/"+encodeURIComponent(String(apiProduct._publicUrlToken||apiProduct.id))+"/supplier-reviews"}/>}
                     <RelatedListingsBox category={product.category} excludeId={product.id} />
 
                     {/* Specifications */}

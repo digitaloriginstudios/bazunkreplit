@@ -48,6 +48,7 @@ export function SellerProfilePage() {
   const [rep, setRep] = useState<Reputation | null>(null);
   const [reviews, setReviews] = useState<ReviewRow[]>([]);
   const [listings, setListings] = useState<ListingRow[]>([]);
+  const [sort,setSort]=useState("newest");
   const [loading, setLoading] = useState(true);
   const delayedLoading = useMarketplaceLoadingDelay(loading, "seller");
   const [error, setError] = useState("");
@@ -59,12 +60,12 @@ export function SellerProfilePage() {
     Promise.all([
       fetch(`/api/sellers/reputation?email=${encodeURIComponent(sellerEmail)}`).then(async r => { if (!r.ok) throw new Error("Seller not found"); return r.json(); }),
       fetch(`/api/reviews/seller?email=${encodeURIComponent(sellerEmail)}&limit=50`).then(r => r.ok ? r.json() : []),
-      fetch(`/api/listings?sellerEmail=${encodeURIComponent(sellerEmail)}&limit=24&region=${marketRegion}`).then(r => r.ok ? r.json() : []),
+      fetch(`/api/listings?sellerEmail=${encodeURIComponent(sellerEmail)}&limit=24&region=${marketRegion}&sort=${encodeURIComponent(sort)}`).then(r => r.ok ? r.json() : []),
     ]).then(([reputation, reviewRows, listingRows]) => {
       setRep(reputation); setReviews(reviewRows); setListings(listingRows);
     }).catch(e => setError(e instanceof Error ? e.message : "Couldn't load this seller"))
       .finally(() => setLoading(false));
-  }, [sellerEmail, marketRegion]);
+  }, [sellerEmail, marketRegion, sort]);
 
   const sellerName=rep?.profile.name;
   useSeoMetadata(sellerName&&!loading&&!error?{title:sellerName+" | Bazunk seller",description:"Browse products and public seller information for "+sellerName+" on Bazunk.",url:"https://www.bazunk.com/seller/"+encodeURIComponent(sellerEmail),schema:{"@context":"https://schema.org","@type":"ProfilePage",name:sellerName,mainEntity:{"@type":"Person",name:sellerName}}}:null);
@@ -133,7 +134,7 @@ export function SellerProfilePage() {
           <div className="mb-6 empty:hidden"><SellerStories seller={sellerEmail} manage={isSeller} /></div>
           <div className="grid lg:grid-cols-[1fr_320px] gap-6">
             <section className="bg-white rounded-3xl border border-gray-100 shadow-sm p-6">
-              <div className="flex items-center gap-2 mb-5"><ShoppingBag className="w-5 h-5 text-[#4A5CE8]" /><h2 className="font-black text-xl text-gray-900">Items for sale</h2><span className="text-sm text-gray-400">({listings.length})</span></div>
+              <div className="flex items-center gap-2 mb-5"><ShoppingBag className="w-5 h-5 text-[#4A5CE8]" /><h2 className="font-black text-xl text-gray-900">Items for sale</h2><label className="inline-flex items-center gap-2 text-sm font-bold">Sort by <select aria-label="Sort by" value={sort} onChange={e=>setSort(e.target.value)} className="rounded border border-slate-400 !bg-white p-2 !text-slate-950"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option><option value="az">Title A–Z</option><option value="za">Title Z–A</option></select></label><span className="text-sm text-gray-400">({listings.length})</span></div>
               {listings.length === 0 ? <p className="text-sm text-gray-400 py-8 text-center">This seller has no active listings right now.</p> : <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">{listings.map(l => <Link key={l.id} href={`/listing/${l.publicId ?? l.public_id ?? l.id}`} className="rounded-2xl border border-gray-100 overflow-hidden hover:shadow-md transition-shadow bg-white"><div className="aspect-square bg-gray-50">{l.image ? <img src={l.image} alt="" className="w-full h-full object-contain p-3" /> : <Package className="w-10 h-10 text-gray-200 m-auto mt-16" />}</div><div className="p-3"><p className="text-sm font-semibold text-gray-800 line-clamp-2">{l.title}</p><p className="font-black text-gray-900 mt-2">{formatPrice(Number(l.price))}</p></div></Link>)}</div>}
             </section>
 
