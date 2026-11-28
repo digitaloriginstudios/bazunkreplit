@@ -31,6 +31,7 @@ export function BulkListingConversion({ kind, listings, onClose, onComplete }: {
   const [error, setError] = useState("");
 
   const [preview, setPreview] = useState<Array<{listingId:number;currency?:string;reason?:string;variants:Array<{sku:string;label:string;originalPrice:string;salePrice:string;quantity:number}>}> | null>(null);
+  const [selectedVariants,setSelectedVariants] = useState<Record<string,boolean>>({});
   async function loadPreview() {
     setBusy(true); setError(""); setPreview(null);
     try {
@@ -38,6 +39,7 @@ export function BulkListingConversion({ kind, listings, onClose, onComplete }: {
       const payload = await response.json();
       if (!response.ok || !Array.isArray(payload.results)) throw Error(payload.error || "Preview failed");
       setPreview(payload.results);
+      setSelectedVariants(Object.fromEntries(payload.results.flatMap((row: {listingId:number;variants:Array<{sku:string}>})=>row.variants.map(v=>[JSON.stringify([row.listingId,v.sku]),true]))));
     } catch(err) { setError(err instanceof Error ? err.message : "Preview failed"); }
     finally {setBusy(false);}
   }
@@ -114,10 +116,10 @@ export function BulkListingConversion({ kind, listings, onClose, onComplete }: {
               {flash && <div className="space-y-2">
                 <button type="button" onClick={()=>void loadPreview()} className="rounded-lg border border-blue-700 px-3 py-2 text-blue-700">Preview product variations</button>
                 {preview && <div className="max-h-48 overflow-y-auto rounded-lg border p-2 text-sm">
-                  <p className="font-semibold">Preview only — variation checkout is not enabled.</p>
+                  <p className="font-semibold">Preview only — variation checkout is not enabled.</p><p>{Object.values(selectedVariants).filter(Boolean).length} variations selected for preview</p><div className="flex gap-3"><button type="button" onClick={()=>setSelectedVariants(prev=>Object.fromEntries(Object.keys(prev).map(k=>[k,true])))}>Select all</button><button type="button" onClick={()=>setSelectedVariants(prev=>Object.fromEntries(Object.keys(prev).map(k=>[k,false])))}>Clear selection</button></div>
                   {preview.map(row=><div key={row.listingId} className="border-b py-2">
                     <strong>{listings.find(item=>Number(item.id)===row.listingId)?.title}</strong>
-                    {row.variants.length ? row.variants.map(v=><div key={v.sku}>{v.label} · {row.currency} {v.originalPrice} → {v.salePrice} · {v.quantity} unit(s)</div>) : <div>{row.reason}</div>}
+                    {row.variants.length ? row.variants.map(v=><label key={v.sku} className="flex items-center gap-2"><input type="checkbox" checked={!!selectedVariants[JSON.stringify([row.listingId,v.sku])]} onChange={e=>{const checked=e.target.checked;setSelectedVariants(prev=>({...prev,[JSON.stringify([row.listingId,v.sku])]:checked}));}} />{v.label} · {row.currency} {v.originalPrice} → {v.salePrice} · {v.quantity} unit(s)</label>) : <div>{row.reason}</div>}
                   </div>)}
                 </div>}
               </div>}
