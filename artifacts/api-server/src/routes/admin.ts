@@ -1427,6 +1427,7 @@ router.get("/admin/payments", async (req, res) => {
 // GET /api/admin/listings — paginated listings table for admin review
 router.get("/admin/listings", async (req, res) => {
   try {
+    const sortOrders: Record<string, ReturnType<typeof sql>> = {price_asc:sql`COALESCE(price_gbp,price) ASC NULLS LAST, id ASC`,price_desc:sql`COALESCE(price_gbp,price) DESC NULLS LAST, id ASC`,newest:sql`created_at DESC,id ASC`,oldest:sql`created_at ASC,id ASC`,az:sql`LOWER(title) ASC,id ASC`,za:sql`LOWER(title) DESC,id ASC`,stock:sql`quantity DESC,id ASC`,updated:sql`updated_at DESC,id ASC`,status:sql`status ASC,id ASC`};
     const limit = Math.min(parseInt(req.query.limit as string) || 50, 200);
     const offset = parseInt(req.query.offset as string) || 0;
     const search = (req.query.search as string) ?? "";
@@ -1453,7 +1454,7 @@ router.get("/admin/listings", async (req, res) => {
       AND (${importedFilter})
       AND (${sourceFilter})
       AND (${statusFilter})
-      ORDER BY created_at DESC
+      ORDER BY ${sortOrders[String(req.query.sort)] || sortOrders.newest}
       LIMIT ${limit} OFFSET ${offset}
     `).then(r => r.rows);
 
