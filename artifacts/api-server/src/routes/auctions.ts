@@ -145,6 +145,18 @@ router.get("/auctions/:id/payment-eligibility", async (req,res) => {
   res.json({eligible:eligible && !orders?.rows.length});
 });
 
+
+router.get("/auctions/:id/supplier-reviews",async(req,res)=>{
+ const page=Number(req.query.page??1),rating=Number(req.query.rating??0);
+ if(!Number.isSafeInteger(page)||page<1||page>10000||!Number.isInteger(rating)||rating<0||rating>5){res.status(400).json({error:"Invalid filters"});return;}
+ try{
+ const sort=String(req.query.sort??"newest"),variation=String(req.query.variation??"").slice(0,200);
+ const order=sort==="oldest"?sql`r.reviewed_at ASC NULLS LAST,r.id ASC`:sort==="highest"?sql`r.rating DESC,r.id DESC`:sort==="lowest"?sql`r.rating ASC,r.id DESC`:sql`r.reviewed_at DESC NULLS LAST,r.id DESC`;
+ const result=await db.execute(sql`SELECT r.id::text,r.rating,r.review_text,r.translated_text,r.original_language,r.variation_label,r.reviewed_at,(SELECT COALESCE(jsonb_agg(jsonb_build_object('type',m.media_type,'url',m.source_url)),'[]'::jsonb) FROM supplier_review_media m WHERE m.review_id=r.id AND m.publication_allowed AND m.source_url ~ '^https://([a-zA-Z0-9-]+[.])*(alicdn[.]com|aliexpress-media[.]com)/') AS media FROM listing_sale_conversions c JOIN supplier_review_listing_links l ON l.listing_id=c.listing_id JOIN supplier_reviews r USING(provider,external_product_id) WHERE c.sale_id=${req.params.id} AND c.kind='auction' AND l.provider='aliexpress' AND r.publication_allowed AND r.moderation_status='approved' AND (${rating}=0 OR r.rating=${rating}) AND (${variation}='' OR r.variation_label=${variation}) ORDER BY ${order} LIMIT 21 OFFSET ${(page-1)*20}`);
+ res.json({reviews:result.rows.slice(0,20),page,hasMore:result.rows.length>20});
+ }catch{res.status(500).json({error:"Unable to load reviews"});}
+});
+
 router.get("/auctions/:id", async (req, res) => {
   const { id } = req.params;
   const auctionRes = await db.execute(sql`SELECT * FROM auctions WHERE NOT EXISTS (SELECT 1 FROM site_settings cv WHERE cv.value='false' AND cv.key='category_visible_' || COALESCE(category,'')) AND id = ${id}`);
