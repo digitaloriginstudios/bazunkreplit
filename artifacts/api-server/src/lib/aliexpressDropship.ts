@@ -292,3 +292,15 @@ export function aliExpressProductId(raw: string): string | null {
     return null;
   }
 }
+
+/** Read only the supplier aggregate rating; individual reviews require a separately verified API capability. */
+export async function inspectDropshipReviewCapability(id: string, destination: "GB" | "US" = "GB") {
+  const { raw, product } = await fetchDropshipProduct(id, destination);
+  const base = raw.ae_item_base_info_dto ?? {};
+  const rating = product.rating > 0 && product.rating <= 5 ? product.rating : null;
+  const countValue = base.evaluation_count ?? base.review_count;
+  const count = countValue == null || countValue === "" ? null : Number(countValue);
+  return { externalId: product.externalId, rating,
+    reviewCount: count !== null && Number.isSafeInteger(count) && count >= 0 ? count : null,
+    individualReviews: "unverified" as const, media: "unverified" as const };
+}
