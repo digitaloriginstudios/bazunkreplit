@@ -53,7 +53,7 @@ export function BulkListingConversion({ kind, listings, onClose, onComplete }: {
       const response = await authFetch("/api/admin/listings/convert", {
         method: "POST",
         body: JSON.stringify({ kind, ids: listings.map(item => Number(item.id)), hours: Number(hours),
-          percentage: Number(percentage), increment: Number(increment), copyStockConfirmed: flash && confirmed }),
+          percentage: Number(percentage), increment: Number(increment), copyStockConfirmed: flash && confirmed, ...(flash && preview ? {variantSelections:Object.fromEntries(preview.map(row=>[String(row.listingId),row.variants.filter(v=>selectedVariants[JSON.stringify([row.listingId,v.sku])]).map(v=>v.sku)]))} : {}) }),
       });
       const payload = await response.json();
       if (!response.ok || !Array.isArray(payload.results)) throw Error(payload.error || "Could not convert listings.");
@@ -74,7 +74,7 @@ export function BulkListingConversion({ kind, listings, onClose, onComplete }: {
         <DialogTitle>{flash ? "Duplicate into flash sales" : "Convert to auctions"}</DialogTitle>
         <DialogDescription>
           {flash
-            ? "Publish a separate one-unit flash sale for each eligible listing. Its original listing stays active with its existing stock. Listings with variants are skipped."
+            ? "Publish a separate one-unit flash sale for each eligible listing. Its original listing stays active with its existing stock. Preview and select variations to save them as inactive flash sales."
             : "Publish an auction and pause its original listing. Listings with multiple units, variants, or recent checkouts are skipped."}
         </DialogDescription>
         {results ? (
@@ -116,7 +116,7 @@ export function BulkListingConversion({ kind, listings, onClose, onComplete }: {
               {flash && <div className="space-y-2">
                 <button type="button" onClick={()=>void loadPreview()} className="rounded-lg border border-blue-700 px-3 py-2 text-blue-700">Preview product variations</button>
                 {preview && <div className="max-h-48 overflow-y-auto rounded-lg border p-2 text-sm">
-                  <p className="font-semibold">Preview only — variation checkout is not enabled.</p><p>{Object.values(selectedVariants).filter(Boolean).length} variations selected for preview</p><div className="flex gap-3"><button type="button" onClick={()=>setSelectedVariants(prev=>Object.fromEntries(Object.keys(prev).map(k=>[k,true])))}>Select all</button><button type="button" onClick={()=>setSelectedVariants(prev=>Object.fromEntries(Object.keys(prev).map(k=>[k,false])))}>Clear selection</button></div>
+                  <p className="font-semibold">Selected variations will be saved inactive until checkout is enabled.</p><p>{Object.values(selectedVariants).filter(Boolean).length} variations selected</p><div className="flex gap-3"><button type="button" onClick={()=>setSelectedVariants(prev=>Object.fromEntries(Object.keys(prev).map(k=>[k,true])))}>Select all</button><button type="button" onClick={()=>setSelectedVariants(prev=>Object.fromEntries(Object.keys(prev).map(k=>[k,false])))}>Clear selection</button></div>
                   {preview.map(row=><div key={row.listingId} className="border-b py-2">
                     <strong>{listings.find(item=>Number(item.id)===row.listingId)?.title}</strong>
                     {row.variants.length ? row.variants.map(v=><label key={v.sku} className="flex items-center gap-2"><input type="checkbox" checked={!!selectedVariants[JSON.stringify([row.listingId,v.sku])]} onChange={e=>{const checked=e.target.checked;setSelectedVariants(prev=>({...prev,[JSON.stringify([row.listingId,v.sku])]:checked}));}} />{v.label} · {row.currency} {v.originalPrice} → {v.salePrice} · {v.quantity} unit(s)</label>) : <div>{row.reason}</div>}
@@ -125,7 +125,7 @@ export function BulkListingConversion({ kind, listings, onClose, onComplete }: {
               </div>}
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} className="mt-0.5" />
-                {flash ? "I have a separate unit available for each flash sale." : "Publish eligible auctions and move their stock."}
+                {flash ? "I have a separate unit available for each flash sale and each selected variation." : "Publish eligible auctions and move their stock."}
               </label>
             </fieldset>
             {error && <p role="alert" className="font-semibold text-red-700">{error}</p>}
