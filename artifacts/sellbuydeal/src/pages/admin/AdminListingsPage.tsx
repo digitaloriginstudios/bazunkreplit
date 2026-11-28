@@ -139,6 +139,7 @@ export function AdminListingsPage() {
   const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get("search") || "");
   const [filter, setFilter] = useState<"all" | "imported" | "user">("all");
   const [offset, setOffset] = useState(0);
+  const [sort,setSort]=useState("newest");
   const [jumpPage, setJumpPage] = useState('1');
   useEffect(() => { setJumpPage(String(Math.floor(offset / 50) + 1)); }, [offset]);
   const [statusFilter,setStatusFilter]=useState("all");
@@ -558,13 +559,13 @@ export function AdminListingsPage() {
   const LIMIT = 50;
 
   useEffect(() => { if (!isAdmin) setLocation("/admin"); }, [isAdmin]);
-  useEffect(() => { setOffset(0); setSelectedIds([]); }, [search, filter, statusFilter]);
-  useEffect(() => { load(); }, [search, filter, statusFilter, offset]);
+  useEffect(() => { setOffset(0); setSelectedIds([]); }, [search, filter, statusFilter, sort]);
+  useEffect(() => { load(); }, [search, filter, statusFilter, offset, sort]);
 
   async function load(keepSelection = false) {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ limit: String(LIMIT), offset: String(offset) });
+      const params = new URLSearchParams({ limit: String(LIMIT), offset: String(offset), sort });
       if (search) params.set("search", search);
       if (statusFilter!=="all") params.set("status",statusFilter);
       if (filter === "imported") params.set("imported", "1");
@@ -643,6 +644,7 @@ export function AdminListingsPage() {
           />
         </div>
         <div className="flex gap-1 bg-gray-100 p-1 rounded-xl">
+          <label className="inline-flex items-center gap-2 text-sm font-bold">Sort by <select aria-label="Sort by" value={sort} onChange={e=>setSort(e.target.value)} className="rounded-lg border border-slate-400 !bg-white px-3 py-2 !text-slate-950"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option><option value="az">Title A–Z</option><option value="za">Title Z–A</option><option value="stock">Stock quantity</option><option value="updated">Last updated</option><option value="status">Status</option></select></label>
           {(["all", "imported", "user"] as const).map(f => (
             <button key={f} onClick={() => setFilter(f)}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors capitalize ${
