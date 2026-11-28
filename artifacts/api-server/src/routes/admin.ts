@@ -136,6 +136,28 @@ router.use("/admin", requireAdmin);
 
 
 
+
+router.post("/admin/supplier-reviews/process",async(_req,res)=>{
+  try{
+    const job=(await db.execute(sql`WITH next AS (
+      SELECT id FROM supplier_review_jobs WHERE provider='aliexpress' AND status='queued' AND available_at<=now() ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
+    ) UPDATE supplier_review_jobs j SET status='running',attempts=attempts+1,updated_at=now() FROM next WHERE j.id=next.id RETURNING j.id,j.external_product_id,j.attempts`)).rows[0];
+    if(!job){res.json({processed:0});return;}
+    try{
+      const result=await inspectDropshipReviewCapability(String(job.external_product_id));
+      await db.transaction(async tx=>{
+        await tx.execute(sql`INSERT INTO supplier_review_summaries(provider,external_product_id,rating,review_count) VALUES('aliexpress',${String(job.external_product_id)},${result.rating},${result.reviewCount}) ON CONFLICT(provider,external_product_id) DO UPDATE SET rating=excluded.rating,review_count=excluded.review_count,fetched_at=now()`);
+        await tx.execute(sql`UPDATE supplier_review_jobs SET status='completed',last_error=NULL,updated_at=now() WHERE id=${job.id}`);
+        await tx.execute(sql`INSERT INTO supplier_review_sync_logs(job_id,event,detail) VALUES(${job.id},'completed','Rating summary refreshed; individual reviews unverified')`);
+      });
+      res.json({processed:1,status:"completed"});
+    }catch{
+      await db.execute(sql`UPDATE supplier_review_jobs SET status=CASE WHEN attempts>=3 THEN 'failed' ELSE 'queued' END,available_at=now()+make_interval(mins=>5*attempts),last_error='Supplier rating refresh failed',updated_at=now() WHERE id=${job.id}`);
+      res.json({processed:1,status:"retry_or_failed"});
+    }
+  }catch{res.status(500).json({error:"Unable to process review queue"});}
+});
+
 router.post("/admin/supplier-reviews/queue",async(req,res)=>{
   const ids=req.body?.ids;
   if(!Array.isArray(ids)||!ids.length||ids.length>200||!ids.every(id=>Number.isSafeInteger(id)&&id>0)){res.status(400).json({error:"Select 1–200 listing IDs"});return;}
