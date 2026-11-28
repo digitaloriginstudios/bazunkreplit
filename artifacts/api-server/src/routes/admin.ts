@@ -1751,6 +1751,28 @@ router.post("/admin/listings/category-audits/:id/rollback",requireAdmin,async(re
  res.json(result);
  }catch(err){logger.error({err},"Category rollback failed");res.status(400).json({error:err instanceof Error?err.message:"Rollback failed"});}
 });
+// Explicitly approved taxonomy expansion; no categories are created during scanning.
+router.post("/admin/listings/category-gaps",requireAdmin,async(req,res)=>{
+ const {category,subcategory,subcategoryName,thirdName}=req.body||{};
+ const slug=(v:string)=>v.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+ if(typeof category!=="string"||!Object.hasOwn(ADMIN_LISTING_CATEGORIES,category)||typeof subcategory!=="string"||!/^[a-z0-9-]{1,100}$/.test(subcategory)||req.body?.confirm!==true||typeof subcategoryName!=="string"||subcategoryName.length>100||typeof thirdName!=="string"||thirdName.length>100){res.status(400).json({error:"Invalid category expansion"});return;}
+ const thirdSlug=slug(thirdName);
+ if(thirdName.trim()&&!thirdSlug){res.status(400).json({error:"Invalid third-level name"});return;}
+ try{
+ await db.transaction(async tx=>{
+ await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('category-gap-expansion'))`);
+ const builtIn=ADMIN_LISTING_CATEGORIES[category].includes(subcategory);
+ if(!builtIn&&(!subcategoryName.trim()||slug(subcategoryName)!==subcategory))throw Error("New subcategory name must match its slug");
+ if(!builtIn)await tx.execute(sql`INSERT INTO category_display_overrides(category_slug,subcategory_slug,name,sort_order,visible) VALUES(${category},${subcategory},${subcategoryName.trim()},9999,true) ON CONFLICT(category_slug,subcategory_slug) DO UPDATE SET visible=true`);
+ else await tx.execute(sql`UPDATE category_display_overrides SET visible=true WHERE category_slug=${category} AND subcategory_slug=${subcategory}`);
+ const suffix=category+"__"+subcategory;
+ await tx.execute(sql`INSERT INTO site_settings(key,value,updated_at) VALUES(${"category_visible_"+suffix},'true',now()),(${"category_display_"+suffix},'active',now()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=now()`);
+ if(thirdSlug)await tx.execute(sql`INSERT INTO third_level_categories(category,subcategory,slug,name,visible,sort_order) VALUES(${category},${subcategory},${thirdSlug},${thirdName.trim()},true,9999) ON CONFLICT(category,subcategory,slug) DO UPDATE SET visible=true`);
+ });
+ await recordAdminAudit({req,category:"listings",action:"listings.category-gap",targetType:"category",targetId:category+"/"+subcategory+"/"+thirdSlug,summary:"Approved category expansion",after:{category,subcategory,thirdSlug}});
+ res.json({category,subcategory,thirdSlug});
+ }catch(err){logger.error({err},"Category expansion failed");res.status(400).json({error:err instanceof Error?err.message:"Could not expand taxonomy"});}
+});
 router.patch("/admin/listings/:id/category-review",async(req,res)=>{
  const id=Number(req.params.id),{category,subcategory,thirdSlug,enableThird}=req.body||{};
  if(!Number.isSafeInteger(id)||id<1||typeof category!=="string"||typeof subcategory!=="string"||!Object.hasOwn(ADMIN_LISTING_CATEGORIES,category)||typeof thirdSlug!=="string"||typeof enableThird!=="boolean"){res.status(400).json({error:"Invalid category update"});return;}
