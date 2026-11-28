@@ -1634,7 +1634,9 @@ async function classifyCategoryBatch(ids:number[],useAI=false){
   const best=ranked[0];
   const ambiguous=ranked.length>1&&ranked[1].score===best?.score;
   const sameParent=proposedCat===l.category&&proposedSub===l.subcategory;
-  return {id:l.id,title:l.title,category:l.category,subcategory:l.subcategory,currentThird:String(l.subsubcategory||spec.admin_third_level_slug||""),approved,approvedAt:spec.admin_category_review_approved_at||l.historical_approved_at||null,suggestedCategory:proposedCat,suggestedSubcategory:proposedSub,suggestedThird:approved?String(l.subsubcategory||spec.admin_third_level_slug||""):(!ambiguous&&best?.score>=0.5?best.slug:sameParent?String(l.subsubcategory||spec.admin_third_level_slug||""):""),thirdName:best?.name||"",thirdVisible:best?.visible??false,confidence:!accessory&&!ambiguous&&best?.score>=0.8&&best.matched>=2?"high":!ambiguous&&(cue||best?.score>=0.5)?"medium":"low",source,sourceCategory:sourcePath,evidence:reasons,needsReview:!approved};
+  const rawGap=[supplier.categoryPath,supplier.category_path,spec.categoryPath,spec.category_path,spec.original_category,spec.product_type].find(v=>typeof v==="string"&&v.trim());
+  const gapCandidate=typeof rawGap==="string"?rawGap.split(/\s*(?:>|\/|\|)\s*/).filter(Boolean).pop()?.trim()||"":"";
+  return {gapCandidate,id:l.id,title:l.title,category:l.category,subcategory:l.subcategory,currentThird:String(l.subsubcategory||spec.admin_third_level_slug||""),approved,approvedAt:spec.admin_category_review_approved_at||l.historical_approved_at||null,suggestedCategory:proposedCat,suggestedSubcategory:proposedSub,suggestedThird:approved?String(l.subsubcategory||spec.admin_third_level_slug||""):(!ambiguous&&best?.score>=0.5?best.slug:sameParent?String(l.subsubcategory||spec.admin_third_level_slug||""):""),thirdName:best?.name||"",thirdVisible:best?.visible??false,confidence:!accessory&&!ambiguous&&best?.score>=0.8&&best.matched>=2?"high":!ambiguous&&(cue||best?.score>=0.5)?"medium":"low",source,sourceCategory:sourcePath,evidence:reasons,needsReview:!approved};
  });
 
  return results;
@@ -1752,6 +1754,31 @@ router.post("/admin/listings/category-audits/:id/rollback",requireAdmin,async(re
  }catch(err){logger.error({err},"Category rollback failed");res.status(400).json({error:err instanceof Error?err.message:"Rollback failed"});}
 });
 // Explicitly approved taxonomy expansion; no categories are created during scanning.
+router.get("/admin/listings/category-audits/:id/gaps",requireAdmin,async(req,res)=>{
+ try{
+ const job=(await db.execute(sql`SELECT results FROM category_audit_jobs WHERE id=${req.params.id}::uuid AND status='completed'`)).rows[0];
+ if(!job){res.status(404).json({error:"Completed audit required"});return;}
+ const taxonomy=(await db.execute(sql`SELECT category,subcategory,slug,name,visible FROM third_level_categories`)).rows;
+ const groups=new Map<string,{category:string;subcategory:string;name:string;slug:string;action:string;ids:number[]}>();
+ const normalize=(v:string)=>v.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+ const singular=(v:string)=>normalize(v).replace(/ies$/,"y").replace(/s$/,"");
+ for(const row of job.results as any[]){
+ if(row.approved||row.rejected||!row.suggestedCategory||!row.suggestedSubcategory)continue;
+ const category=String(row.suggestedCategory),subcategory=String(row.suggestedSubcategory);
+ if(!ADMIN_LISTING_CATEGORIES[category]?.includes(subcategory))continue;
+ const name=String(row.gapCandidate||"").trim();
+ if(!name||name.length>80||!/[a-z]/i.test(name)||name.split(/\s+/).length>6)continue;
+ const slug=normalize(name);
+ if(!slug||singular(name)===singular(subcategory))continue;
+ const existing=taxonomy.find(t=>t.category===category&&t.subcategory===subcategory&&(t.slug===slug||singular(String(t.name))===singular(name)));
+ if(existing?.visible)continue;
+ const actualSlug=existing?String(existing.slug):slug,key=category+"/"+subcategory+"/"+actualSlug;
+ const group=groups.get(key)||{category,subcategory,name:existing?String(existing.name):name,slug:actualSlug,action:existing?"activate":"create",ids:[]};
+ group.ids.push(Number(row.id));groups.set(key,group);
+ }
+ res.json({gaps:[...groups.values()].map(g=>({...g,count:g.ids.length})).sort((a,b)=>b.count-a.count)});
+ }catch(err){logger.error({err},"Category gap detection failed");res.status(400).json({error:"Could not detect category gaps"});}
+});
 router.post("/admin/listings/category-gaps",requireAdmin,async(req,res)=>{
  const {category,subcategory,subcategoryName,thirdName}=req.body||{};
  const slug=(v:string)=>v.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
