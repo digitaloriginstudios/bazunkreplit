@@ -42,6 +42,7 @@ const NAV = [
   { label: "Importers", href: "/admin/imports", icon: ArrowDownToLine },
   { label: "Amazon", href: "/admin/importers/amazon", icon: ArrowDownToLine },
   { label: "eBay", href: "/admin/importers/ebay", icon: ArrowDownToLine },
+  { label: "AliExpress Reviews", href: "/admin/supplier-reviews", icon: ArrowDownToLine },
   { label: "AliExpress", href: "/admin/importers/aliexpress", icon: ArrowDownToLine },
   { label: "Gumtree", href: "/admin/importers/gumtree", icon: ArrowDownToLine },
   { label: "General Settings", href: "/admin/importers/settings", icon: ArrowDownToLine },
@@ -82,7 +83,7 @@ const NAV_GROUPS = [
  {id:"advertising",label:"Advertising",href:"/admin/advertising",icon:Megaphone,pages:["Advertising"]},
  {id:"content",label:"Content",href:"/admin/content",icon:FileText,pages:["Content","Email Templates"]},
  {id:"design",label:"Design Center",href:"/admin/design-system",icon:Palette,pages:["Design Center"]},
- {id:"importers",label:"Importers",href:"/admin/imports",icon:ArrowDownToLine,pages:["Importers","Amazon","eBay","AliExpress","Gumtree","General Settings","Apply Update to All","Importer Control"]},
+ {id:"importers",label:"Importers",href:"/admin/imports",icon:ArrowDownToLine,pages:["Importers","Amazon","eBay","AliExpress","AliExpress Reviews","Gumtree","General Settings","Apply Update to All","Importer Control"]},
  {id:"analytics",label:"Analytics",href:"/admin/analytics",icon:BarChart3,pages:["Analytics"]},
  {id:"settings",label:"Settings",href:"/admin/settings-overview",icon:Settings,pages:["International Marketplace","Settings Overview","Settings","Feature Toggles","System Status","Audit Log","Support","Chatwoot Settings"]}
 ] as const;
