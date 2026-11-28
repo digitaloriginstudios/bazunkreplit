@@ -47,7 +47,7 @@ export async function convertListings(settings: ConversionSettings): Promise<Lis
     if (settings.kind === "flash") {
       const copies = await tx.execute(sql`SELECT c.listing_id, 'flash' AS kind, c.sale_id FROM listing_flash_sale_copies c
         JOIN flash_sales sale ON sale.id=c.sale_id
-        WHERE (sale.status IN ('active','upcoming') AND sale.ends_at > NOW() OR sale.status='cancelled') AND c.listing_id = ANY(${"{" + settings.ids.join(",") + "}"}::int[])`);
+        WHERE (sale.status IN ('active','upcoming') AND sale.ends_at > NOW() OR EXISTS (SELECT 1 FROM flash_sale_variations v WHERE v.sale_id=sale.id AND v.sold_quantity<v.allocated_quantity)) AND c.listing_id = ANY(${"{" + settings.ids.join(",") + "}"}::int[])`);
       for (const copy of copies.rows) converted.set(Number(copy.listing_id), copy);
     }
     // Web and mobile cart sessions can remain payable for up to 24 hours.
@@ -117,7 +117,7 @@ export async function convertListings(settings: ConversionSettings): Promise<Lis
             starts_at,ends_at,status,sale_type,marketplace_region,currency,created_at,updated_at)
           VALUES (${saleId},${row.seller_email},${sellerName},${row.title},${row.description},${row.image},${row.category},
             ${cheapest?.originalPrice ?? row.price},${amount},${Math.round((priceMinor-amountMinor)*100/priceMinor)},
-            NOW(),${end},${hasVariants ? 'cancelled' : 'active'},'standard',${region},${currency},NOW(),NOW())`);
+            NOW(),${end},'active','standard',${region},${currency},NOW(),NOW())`);
         // Transfer inventory under the existing source listing row lock.
         if(variants.length){
           const key=Array.isArray(specs.aliexpress_options) && specs.aliexpress_options.length ? "aliexpress_options" : "variants";
@@ -145,7 +145,7 @@ export async function convertListings(settings: ConversionSettings): Promise<Lis
         await tx.execute(sql`INSERT INTO listing_sale_conversions (listing_id,kind,sale_id) VALUES (${listingId},'auction',${saleId})`);
         await tx.execute(sql`UPDATE listings SET status='inactive', quantity=0, updated_at=NOW() WHERE id=${listingId}`);
       }
-      results.push({ listingId, status: "converted", kind: settings.kind, saleId, amount, currency, ...(hasVariants ? {reason:"Saved as inactive variation sale; checkout activation deferred."} : {}) });
+      results.push({ listingId, status: "converted", kind: settings.kind, saleId, amount, currency, ...(hasVariants ? {reason:"Published variation sale; purchasing remains disabled pending checkout verification."} : {}) });
     }
     return results;
   });
