@@ -1,3 +1,4 @@
+import { SupplierReviewPanel, type SupplierFeedback } from "@/components/SupplierReviewPanel";
 import { useAuth as useClerkAuth } from "@clerk/react";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, Link, useLocation } from "wouter";
@@ -12,7 +13,7 @@ import { useCurrency } from "@/context/CurrencyContext";
 import { useAuth } from "@/context/AuthContext";
 
 type FlashVariant = {variant_sku:string;label:string;image:string|null;original_price:string;sale_price:string;currency:string;available_quantity:number};
-type FlashSale = {
+type FlashSale = SupplierFeedback & {
   variations?:FlashVariant[]; variation_checkout_enabled?:boolean;
   id: string; seller_name: string; seller_email: string;
   title: string; description: string | null; image: string | null; category: string | null;
@@ -362,6 +363,7 @@ export function FlashSaleDetailPage() {
           </div>
         </div>
       </main>
+      {sale && <SupplierReviewPanel {...sale}/>}
       <Footer />
     </div>
   );
