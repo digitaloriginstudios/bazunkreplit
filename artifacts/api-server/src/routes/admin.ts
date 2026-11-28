@@ -1683,7 +1683,11 @@ router.patch("/admin/listings/:id/category-review",async(req,res)=>{
    }
    const expected=req.body?.expected;
    const auditId=req.body?.auditId;
-   if(auditId)await tx.execute(sql`SELECT id FROM category_audit_jobs WHERE id=${auditId}::uuid AND status='completed' FOR UPDATE`);
+   if(auditId){
+    const job=await tx.execute(sql`SELECT id FROM category_audit_jobs WHERE id=${auditId}::uuid AND status='completed' AND EXISTS(SELECT 1 FROM jsonb_array_elements(results) item WHERE (item->>'id')::int=${id} AND NOT COALESCE((item->>'rejected')::boolean,false)) FOR UPDATE`);
+    if(!job.rows.length)throw Error("Listing is not eligible in this audit");
+    if(!expected)throw Error("Original category snapshot required");
+   }
    if(expected){
     const current=await tx.execute(sql`SELECT category,subcategory,subsubcategory,specifications FROM listings WHERE id=${id} FOR UPDATE`);
     const row=current.rows[0];
@@ -1691,8 +1695,10 @@ router.patch("/admin/listings/:id/category-review",async(req,res)=>{
     const spec=typeof row.specifications==="string"?JSON.parse(row.specifications||"{}"):(row.specifications||{});
     if(row.category!==expected.category||String(row.subcategory||"")!==String(expected.subcategory||"")||String(row.subsubcategory||(spec as any).admin_third_level_slug||"")!==String(expected.thirdSlug||""))throw Error("Category changed since scan; rescan before applying");
    }
+   if(auditId)await tx.execute(sql`CREATE TABLE IF NOT EXISTS category_audit_changes(job_id uuid NOT NULL,listing_id integer NOT NULL,before_data jsonb NOT NULL,after_data jsonb NOT NULL,applied_at timestamptz NOT NULL DEFAULT now(),undone_at timestamptz,PRIMARY KEY(job_id,listing_id))`);
    const result=await tx.execute(sql`UPDATE listings SET category=${category},subcategory=${subcategory},subsubcategory=NULLIF(${thirdSlug}, ''),specifications=jsonb_set(jsonb_set(COALESCE(NULLIF(specifications::text,'')::jsonb,'{}'::jsonb),'{admin_third_level_slug}',to_jsonb(${thirdSlug}::text),true),'{admin_category_review_approved_at}',to_jsonb(NOW()::text),true),updated_at=NOW() WHERE id=${id} RETURNING id`);
    if(!result.rows.length)throw Error("Listing not found");
+   if(auditId)await tx.execute(sql`INSERT INTO category_audit_changes(job_id,listing_id,before_data,after_data) VALUES(${auditId}::uuid,${id},${JSON.stringify(expected)}::jsonb,${JSON.stringify({category,subcategory,thirdSlug})}::jsonb) ON CONFLICT(job_id,listing_id) DO UPDATE SET after_data=EXCLUDED.after_data,applied_at=now(),undone_at=NULL`);
    if(auditId)await tx.execute(sql`UPDATE category_audit_jobs SET results=(SELECT jsonb_agg(CASE WHEN (item->>'id')::int=${id} THEN item || jsonb_build_object('approved',true,'approvedAt',now(),'category',${category}::text,'subcategory',${subcategory}::text,'currentThird',${thirdSlug}::text,'suggestedCategory',${category}::text,'suggestedSubcategory',${subcategory}::text,'suggestedThird',${thirdSlug}::text) ELSE item END ORDER BY ord) FROM jsonb_array_elements(results) WITH ORDINALITY AS e(item,ord)),updated_at=now() WHERE id=${auditId}::uuid AND status='completed'`);
   });
   await recordAdminAudit({req,category:"listings",action:"listings.category-review",targetType:"listing",targetId:String(id),summary:"Admin approved reviewed category assignment",after:{category,subcategory,thirdSlug,enableThird}});
