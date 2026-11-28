@@ -1670,6 +1670,8 @@ router.patch("/admin/listings/:id/category-review",async(req,res)=>{
     if(enableThird)await tx.execute(sql`UPDATE third_level_categories SET visible=TRUE WHERE category=${category} AND subcategory=${subcategory} AND slug=${thirdSlug}`);
    }
    const expected=req.body?.expected;
+   const auditId=req.body?.auditId;
+   if(auditId)await tx.execute(sql`SELECT id FROM category_audit_jobs WHERE id=${auditId}::uuid AND status='completed' FOR UPDATE`);
    if(expected){
     const current=await tx.execute(sql`SELECT category,subcategory,subsubcategory,specifications FROM listings WHERE id=${id} FOR UPDATE`);
     const row=current.rows[0];
@@ -1679,6 +1681,7 @@ router.patch("/admin/listings/:id/category-review",async(req,res)=>{
    }
    const result=await tx.execute(sql`UPDATE listings SET category=${category},subcategory=${subcategory},subsubcategory=NULLIF(${thirdSlug}, ''),specifications=jsonb_set(jsonb_set(COALESCE(NULLIF(specifications::text,'')::jsonb,'{}'::jsonb),'{admin_third_level_slug}',to_jsonb(${thirdSlug}::text),true),'{admin_category_review_approved_at}',to_jsonb(NOW()::text),true),updated_at=NOW() WHERE id=${id} RETURNING id`);
    if(!result.rows.length)throw Error("Listing not found");
+   if(auditId)await tx.execute(sql`UPDATE category_audit_jobs SET results=(SELECT jsonb_agg(CASE WHEN (item->>'id')::int=${id} THEN item || jsonb_build_object('approved',true,'approvedAt',now(),'category',${category}::text,'subcategory',${subcategory}::text,'currentThird',${thirdSlug}::text,'suggestedCategory',${category}::text,'suggestedSubcategory',${subcategory}::text,'suggestedThird',${thirdSlug}::text) ELSE item END ORDER BY ord) FROM jsonb_array_elements(results) WITH ORDINALITY AS e(item,ord)),updated_at=now() WHERE id=${auditId}::uuid AND status='completed'`);
   });
   await recordAdminAudit({req,category:"listings",action:"listings.category-review",targetType:"listing",targetId:String(id),summary:"Admin approved reviewed category assignment",after:{category,subcategory,thirdSlug,enableThird}});
   res.json({updated:true});
