@@ -4,12 +4,15 @@ import { sql } from "drizzle-orm";
 import { categoryVisibility } from "./listingVisibility.js";
 import { ensureFeeSchema } from "./checkoutQuote.js";
 
+import { planFlashVariants } from "./flashSaleVariants.js";
+
 export type ConversionSettings = {
   kind: "flash" | "auction";
   ids: number[];
   hours: number;
   percentage: number;
   increment: number;
+  variantSelections?: Record<string,string[]>;
 };
 
 type ListingResult = {
@@ -72,7 +75,8 @@ export async function convertListings(settings: ConversionSettings): Promise<Lis
       let specs: Record<string, unknown> = {};
       try { const parsed = typeof row.specifications === "string" ? JSON.parse(row.specifications || "{}") : row.specifications; if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) specs = parsed; } catch { /* Legacy free-text specifications. */ }
       if (specs.demo_creator === true || specs.demo_creator === "true") { skip("Demo listings cannot be converted."); continue; }
-      if ([specs.aliexpress_options, specs.variants].some(value => Array.isArray(value) && value.length)) {
+      const hasVariants = [specs.aliexpress_options, specs.variants].some(value => Array.isArray(value) && value.length);
+      if (hasVariants && (settings.kind !== "flash" || !settings.variantSelections?.[String(listingId)]?.length)) {
         skip("Special sales require a single product option."); continue;
       }
       if (settings.kind === "auction" && Number(row.quantity) !== 1) {
@@ -88,7 +92,16 @@ export async function convertListings(settings: ConversionSettings): Promise<Lis
       if ((region !== "uk" && region !== "us") || (currency !== "GBP" && currency !== "USD")) {
         skip("Set a supported marketplace and currency first."); continue;
       }
-      const priceMinor = Math.round(Number(row.price) * 100);
+      let variants: ReturnType<typeof planFlashVariants> = [];
+      if(hasVariants){
+        try { variants=planFlashVariants(specs,currency,settings.percentage,settings.variantSelections?.[String(listingId)],1); }
+        catch { skip("Selected variations are no longer eligible."); continue; }
+        if(!variants.length){skip("No eligible variations.");continue;}
+        const table=(await tx.execute(sql`SELECT to_regclass('public.flash_sale_variations') AS name`)).rows[0]?.name;
+        if(!table){skip("Variation database migration required.");continue;}
+      }
+      const cheapest=variants.reduce<(typeof variants)[number]|undefined>((best,v)=>!best||Number(v.salePrice)<Number(best.salePrice)?v:best,undefined);
+      const priceMinor = Math.round(Number(cheapest?.originalPrice ?? row.price) * 100);
       const amountMinor = Math.round(priceMinor * (settings.kind === "flash" ? 100 - settings.percentage : settings.percentage) / 100);
       if (!Number.isSafeInteger(priceMinor) || amountMinor < 1 || (settings.kind === "flash" && amountMinor >= priceMinor)) {
         skip("The chosen percentage does not produce a valid price."); continue;
@@ -102,8 +115,9 @@ export async function convertListings(settings: ConversionSettings): Promise<Lis
           (id,seller_email,seller_name,title,description,image,category,original_price,sale_price,discount_percent,
             starts_at,ends_at,status,sale_type,marketplace_region,currency,created_at,updated_at)
           VALUES (${saleId},${row.seller_email},${sellerName},${row.title},${row.description},${row.image},${row.category},
-            ${row.price},${amount},${Math.round((priceMinor-amountMinor)*100/priceMinor)},
-            NOW(),${end},'active','standard',${region},${currency},NOW(),NOW())`);
+            ${cheapest?.originalPrice ?? row.price},${amount},${Math.round((priceMinor-amountMinor)*100/priceMinor)},
+            NOW(),${end},${hasVariants ? 'cancelled' : 'active'},'standard',${region},${currency},NOW(),NOW())`);
+        for(const v of variants) await tx.execute(sql`INSERT INTO flash_sale_variations (sale_id,variant_sku,source_listing_id,label,image,original_price,sale_price,currency,allocated_quantity,supplier_sku) VALUES (${saleId},${v.sku},${listingId},${v.label},${v.image},${v.originalPrice},${v.salePrice},${currency},1,${v.supplierSku})`);
       } else {
         const gallery = Array.isArray(specs.admin_gallery_images)
           ? specs.admin_gallery_images.filter((image): image is string => typeof image === "string") : [];
@@ -122,7 +136,7 @@ export async function convertListings(settings: ConversionSettings): Promise<Lis
         await tx.execute(sql`INSERT INTO listing_sale_conversions (listing_id,kind,sale_id) VALUES (${listingId},'auction',${saleId})`);
         await tx.execute(sql`UPDATE listings SET status='inactive', quantity=0, updated_at=NOW() WHERE id=${listingId}`);
       }
-      results.push({ listingId, status: "converted", kind: settings.kind, saleId, amount, currency });
+      results.push({ listingId, status: "converted", kind: settings.kind, saleId, amount, currency, ...(hasVariants ? {reason:"Saved as inactive variation sale; checkout activation deferred."} : {}) });
     }
     return results;
   });
