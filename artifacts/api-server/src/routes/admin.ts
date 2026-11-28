@@ -6,7 +6,7 @@ import { FEATURE_DEFINITIONS as PUBLIC_FEATURE_DEFINITIONS, resolveFeatureValue 
 import { shippingCountry, shippingZone, shipsToCountry } from "../lib/listingShipping.js";
 import { getAliExpressUsdToGbpRate, tidyAliExpressDescription } from "../lib/aliExpressImportDetails.js";
 import { randomUUID } from "node:crypto";
-import { dropshipConfigured, dropshipSearchDiagnostic, inspectDropshipSearch, searchDropship, getDropshipProduct, previewDropshipProduct, aliExpressProductId, aliExpressAlternateProductId } from "../lib/aliexpressDropship.js";
+import { inspectDropshipReviewCapability, dropshipConfigured, dropshipSearchDiagnostic, inspectDropshipSearch, searchDropship, getDropshipProduct, previewDropshipProduct, aliExpressProductId, aliExpressAlternateProductId } from "../lib/aliexpressDropship.js";
 import { Router } from "express";
 import adminNavigationRouter from "./adminNavigation.js";
 import {publicThemeStudioRouter,adminThemeStudioRouter} from "./themeStudio.js";
@@ -133,6 +133,37 @@ router.get("/cashback/settings",async(_req,res)=>{try{res.json(await readCashbac
 router.use(publicThemeStudioRouter);
 router.use(publicInternationalRouter);
 router.use("/admin", requireAdmin);
+
+router.get("/admin/supplier-reviews", async (_req,res)=>{
+  try {
+    const counts=await db.execute(sql`SELECT (SELECT count(*)::int FROM supplier_reviews) AS reviews,(SELECT count(*)::int FROM supplier_review_summaries) AS summaries,(SELECT count(*)::int FROM supplier_review_listing_links) AS linked_listings,(SELECT count(*)::int FROM supplier_review_jobs WHERE status='queued') AS queued,(SELECT count(*)::int FROM supplier_review_jobs WHERE status='failed') AS failed`);
+    const settings=await db.execute(sql`SELECT key,value FROM supplier_review_settings ORDER BY key`);
+    const jobs=await db.execute(sql`SELECT id,external_product_id,status,attempts,last_error,updated_at FROM supplier_review_jobs ORDER BY id DESC LIMIT 100`);
+    res.json({counts:counts.rows[0],settings:settings.rows,jobs:jobs.rows});
+  } catch {res.status(500).json({error:"Unable to load supplier reviews"});}
+});
+router.post("/admin/supplier-reviews/capability",async(req,res)=>{
+  const id=aliExpressProductId(String(req.body?.productId??""));
+  if(!id){res.status(400).json({error:"Valid supplier product ID or URL required"});return;}
+  try {
+    const result=await inspectDropshipReviewCapability(id);
+    await db.execute(sql`INSERT INTO supplier_review_summaries(provider,external_product_id,rating,review_count) VALUES('aliexpress',${result.externalId},${result.rating},${result.reviewCount}) ON CONFLICT(provider,external_product_id) DO UPDATE SET rating=excluded.rating,review_count=excluded.review_count,fetched_at=now()`);
+    res.json(result);
+  } catch {res.status(502).json({error:"Supplier API capability check failed. Verify connection and product availability."});}
+});
+router.patch("/admin/supplier-reviews/settings",async(req,res)=>{
+  const {limit,refreshDays,sourceLabel}=req.body??{};
+  if(![10,25,50,100,200].includes(limit)||![1,7,14,30].includes(refreshDays)||typeof sourceLabel!=="string"||!sourceLabel.trim()||sourceLabel.length>100){res.status(400).json({error:"Invalid review settings"});return;}
+  try {
+    await db.transaction(async tx=>{
+      for(const [key,value] of Object.entries({limit,refresh_days:refreshDays,source_label:sourceLabel.trim()})){
+        await tx.execute(sql`INSERT INTO supplier_review_settings(key,value) VALUES(${key},${JSON.stringify(value)}::jsonb) ON CONFLICT(key) DO UPDATE SET value=excluded.value`);
+      }
+    });
+    res.json({ok:true});
+  }catch{res.status(500).json({error:"Unable to save settings"});}
+});
+
 router.use(adminThemeStudioRouter);
 router.use(adminInternationalRouter);
 router.use(adminFeatureControlsRouter);
