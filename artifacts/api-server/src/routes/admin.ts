@@ -1695,6 +1695,10 @@ async function processCategoryAuditJobs(){
   });
   if(!worked)break;
  }
+ await ensureGapSettings();
+ await db.execute(sql`ALTER TABLE category_audit_jobs ADD COLUMN IF NOT EXISTS gaps_processed boolean NOT NULL DEFAULT false`);
+ const finished=(await db.execute(sql`SELECT id,results FROM category_audit_jobs WHERE status='completed' AND NOT gaps_processed ORDER BY created_at LIMIT 1`)).rows[0];
+ if(finished){await expandAuditGaps(finished.results as any[]);await db.execute(sql`UPDATE category_audit_jobs SET gaps_processed=true WHERE id=${String(finished.id)}::uuid`);}
  }catch(err){logger.error({err},"Category audit worker failed");}finally{categoryAuditRunning=false;}
 }
 const categoryAuditTimer=setInterval(()=>void processCategoryAuditJobs(),5000);
@@ -1754,15 +1758,12 @@ router.post("/admin/listings/category-audits/:id/rollback",requireAdmin,async(re
  }catch(err){logger.error({err},"Category rollback failed");res.status(400).json({error:err instanceof Error?err.message:"Rollback failed"});}
 });
 // Explicitly approved taxonomy expansion; no categories are created during scanning.
-router.get("/admin/listings/category-audits/:id/gaps",requireAdmin,async(req,res)=>{
- try{
- const job=(await db.execute(sql`SELECT results FROM category_audit_jobs WHERE id=${req.params.id}::uuid AND status='completed'`)).rows[0];
- if(!job){res.status(404).json({error:"Completed audit required"});return;}
+async function collectCategoryGaps(results:any[]){
  const taxonomy=(await db.execute(sql`SELECT category,subcategory,slug,name,visible FROM third_level_categories`)).rows;
- const groups=new Map<string,{category:string;subcategory:string;name:string;slug:string;action:string;ids:number[]}>();
+ const groups=new Map<string,{category:string;subcategory:string;name:string;slug:string;action:string;ids:number[];high:number}>();
  const normalize=(v:string)=>v.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
  const singular=(v:string)=>normalize(v).split("-").map(w=>w.replace(/ies$/,"y").replace(/s$/,"")).sort().join("-");
- for(const row of job.results as any[]){
+ for(const row of results){
  if(row.approved||row.rejected||!row.suggestedCategory||!row.suggestedSubcategory)continue;
  const category=String(row.suggestedCategory),subcategory=String(row.suggestedSubcategory);
  if(!ADMIN_LISTING_CATEGORIES[category]?.includes(subcategory))continue;
@@ -1773,11 +1774,36 @@ router.get("/admin/listings/category-audits/:id/gaps",requireAdmin,async(req,res
  const existing=taxonomy.find(t=>t.category===category&&t.subcategory===subcategory&&(t.slug===slug||singular(String(t.name))===singular(name)));
  if(existing?.visible)continue;
  const actualSlug=existing?String(existing.slug):slug,key=category+"/"+subcategory+"/"+actualSlug;
- const group=groups.get(key)||{category,subcategory,name:existing?String(existing.name):name,slug:actualSlug,action:existing?"activate":"create",ids:[]};
- group.ids.push(Number(row.id));groups.set(key,group);
+ const group=groups.get(key)||{category,subcategory,name:existing?String(existing.name):name,slug:actualSlug,action:existing?"activate":"create",ids:[],high:0};
+ group.ids.push(Number(row.id));if(row.confidence==="high")group.high++;groups.set(key,group);
  }
- res.json({gaps:[...groups.values()].map(g=>({...g,count:g.ids.length})).sort((a,b)=>b.count-a.count)});
- }catch(err){logger.error({err},"Category gap detection failed");res.status(400).json({error:"Could not detect category gaps"});}
+
+ return [...groups.values()].map(g=>({...g,count:g.ids.length})).sort((a,b)=>b.count-a.count);
+}
+async function ensureGapSettings(){
+ await db.execute(sql`CREATE TABLE IF NOT EXISTS category_gap_settings(id integer PRIMARY KEY CHECK(id=1),mode text NOT NULL DEFAULT 'suggest',minimum integer NOT NULL DEFAULT 10)`);
+ await db.execute(sql`INSERT INTO category_gap_settings(id) VALUES(1) ON CONFLICT DO NOTHING`);
+ await db.execute(sql`CREATE TABLE IF NOT EXISTS category_gap_history(id uuid PRIMARY KEY,category text NOT NULL,subcategory text NOT NULL,slug text NOT NULL,previous_visible boolean,created_at timestamptz NOT NULL DEFAULT now(),undone_at timestamptz)`);
+}
+async function expandAuditGaps(results:any[]){
+ await ensureGapSettings();
+ const config=(await db.execute(sql`SELECT mode,minimum FROM category_gap_settings WHERE id=1`)).rows[0];
+ if(!config||config.mode==="suggest")return;
+ const gaps=await collectCategoryGaps(results);
+ for(const g of gaps.filter(g=>g.count>=Number(config.minimum)&&g.high===g.count&&(g.action==="activate"||config.mode==="expand")).slice(0,20)){
+ await db.transaction(async tx=>{
+ await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('category-gap-expansion'))`);
+ const prior=(await tx.execute(sql`SELECT visible FROM third_level_categories WHERE category=${g.category} AND subcategory=${g.subcategory} AND slug=${g.slug}`)).rows[0];
+ if(prior?.visible||(!prior&&config.mode!=="expand"))return;
+ await tx.execute(sql`INSERT INTO third_level_categories(category,subcategory,slug,name,visible,sort_order) VALUES(${g.category},${g.subcategory},${g.slug},${g.name},true,9999) ON CONFLICT(category,subcategory,slug) DO UPDATE SET visible=true`);
+ await tx.execute(sql`INSERT INTO category_gap_history(id,category,subcategory,slug,previous_visible) VALUES(${randomUUID()}::uuid,${g.category},${g.subcategory},${g.slug},${prior?Boolean(prior.visible):null})`);
+ });
+ }
+}
+router.get("/admin/category-gap-settings",requireAdmin,async(req,res)=>{try{await ensureGapSettings();res.json((await db.execute(sql`SELECT mode,minimum FROM category_gap_settings WHERE id=1`)).rows[0]);}catch{res.status(500).json({error:"Could not load gap settings"});}});
+router.patch("/admin/category-gap-settings",requireAdmin,async(req,res)=>{const {mode,minimum}=req.body||{};if(!["suggest","activate","expand"].includes(mode)||!Number.isInteger(minimum)||minimum<3||minimum>1000){res.status(400).json({error:"Invalid gap settings"});return;}try{await ensureGapSettings();await db.execute(sql`UPDATE category_gap_settings SET mode=${mode},minimum=${minimum} WHERE id=1`);res.json({updated:true});}catch{res.status(500).json({error:"Could not save gap settings"});}});
+router.get("/admin/listings/category-audits/:id/gaps",requireAdmin,async(req,res)=>{
+ try{const job=(await db.execute(sql`SELECT results FROM category_audit_jobs WHERE id=${req.params.id}::uuid AND status='completed'`)).rows[0];if(!job){res.status(404).json({error:"Completed audit required"});return;}res.json({gaps:await collectCategoryGaps(job.results as any[])});}catch(err){logger.error({err},"Category gap detection failed");res.status(400).json({error:"Could not detect category gaps"});}
 });
 router.post("/admin/listings/category-gaps",requireAdmin,async(req,res)=>{
  const {category,subcategory,subcategoryName,thirdName}=req.body||{};
