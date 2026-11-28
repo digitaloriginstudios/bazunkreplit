@@ -1564,13 +1564,21 @@ router.patch("/admin/listings/categories", async (req, res) => {
 
 // Review-first category diagnostics. No classification is applied until an admin confirms it.
 async function classifyCategoryBatch(ids:number[]){
- const rows=await db.execute(sql`SELECT l.id,l.title,l.category,l.subcategory,l.subsubcategory,l.specifications, a.created_at AS historical_approved_at FROM listings l LEFT JOIN LATERAL (SELECT created_at FROM admin_audit_log WHERE action='listings.category-review' AND target_id=l.id::text AND after_data->>'category'=l.category AND after_data->>'subcategory'=COALESCE(l.subcategory,'') AND COALESCE(after_data->>'thirdSlug','')=COALESCE(l.subsubcategory, NULLIF(l.specifications,'')::jsonb->>'admin_third_level_slug','') ORDER BY created_at DESC LIMIT 1) a ON TRUE WHERE l.id IN (${sql.join(ids.map((id:number)=>sql`${id}`),sql`,`)})`);
+ const rows=await db.execute(sql`SELECT l.id,l.title,l.description,l.category,l.subcategory,l.subsubcategory,l.specifications, a.created_at AS historical_approved_at, supplier.supplier_source,supplier.supplier_data FROM listings l LEFT JOIN LATERAL (SELECT supplier_source,supplier_data FROM supplier_imports WHERE listing_id=l.id ORDER BY id DESC LIMIT 1) supplier ON TRUE LEFT JOIN LATERAL (SELECT created_at FROM admin_audit_log WHERE action='listings.category-review' AND target_id=l.id::text AND after_data->>'category'=l.category AND after_data->>'subcategory'=COALESCE(l.subcategory,'') AND COALESCE(after_data->>'thirdSlug','')=COALESCE(l.subsubcategory, NULLIF(l.specifications,'')::jsonb->>'admin_third_level_slug','') ORDER BY created_at DESC LIMIT 1) a ON TRUE WHERE l.id IN (${sql.join(ids.map((id:number)=>sql`${id}`),sql`,`)})`);
  const tax=await db.execute(sql`SELECT category,subcategory,slug,name,visible FROM third_level_categories`);
  const all=tax.rows as any[];
  const results=(rows.rows as any[]).map(l=>{
   const title=String(l.title||"").toLowerCase();
   let spec:any={};try{spec=typeof l.specifications==="string"?JSON.parse(l.specifications||"{}"):(l.specifications||{});}catch{}
   const approved=Boolean(spec.admin_category_review_approved_at||l.historical_approved_at);
+  const clean=(v:unknown)=>String(v??"").replace(/<[^>]*>/g," ").replace(/&[a-z#0-9]+;/gi," ").toLowerCase().replace(/\s+/g," ").trim();
+  const description=clean(l.description).slice(0,6000);
+  const flatten=(v:unknown,depth=0):string=>depth>3||v==null?"":Array.isArray(v)?v.slice(0,30).map(x=>flatten(x,depth+1)).join(" "):typeof v==="object"?Object.entries(v).slice(0,40).map(([k,x])=>clean(k)+" "+flatten(x,depth+1)).join(" "):clean(v).slice(0,500);
+  const technical=Object.entries(spec||{}).filter(([k])=>/^(brand|model|type|product.?type|material|features|attributes|item.?specifics|technical.?specifications|specifications|processor|screen.?size|storage|compatible.?model|form.?factor)$/i.test(k)).map(([k,v])=>clean(k)+" "+flatten(v)).join(" ").slice(0,4000);
+  const source=clean(l.supplier_source||spec.source);
+  const imported=/aliexpress|amazon|ebay|shopify/.test(source);
+  const supplier=l.supplier_data||{};
+  const sourcePath=imported?[supplier.categoryPath,supplier.category_name,supplier.categoryName,supplier.category_path,spec.categoryPath,spec.category_path,spec.source_category,spec.sourceCategory,spec.original_category,spec.product_type,spec.browse_nodes].map(v=>flatten(v)).join(" ").slice(0,3000):"";
   const words=new Set(title.match(/[a-z0-9]+/g)||[]);
   // Conservative product-type cues: only override an existing parent when a clear product signal is present.
   const cues:{re:RegExp;category:string;subcategory:string}[]=[
@@ -1591,8 +1599,29 @@ async function classifyCategoryBatch(ids:number[]){
    {re:/\b(earbuds?|headphones?|soundbars?)\b/i,category:"electronics",subcategory:"audio"}
   ];
   const accessory=/\b(case|cover|screen protector|charger|charging cable|replacement|spare|mount|adapter|strap|skin|sleeve|stand|holder|filter|cartridge)\b/i.test(title);
-  const matches=cues.filter(c=>c.re.test(title)&&ADMIN_LISTING_CATEGORIES[c.category]?.includes(c.subcategory));
-  const cue=!accessory&&matches.length===1?matches[0]:undefined;
+  const extraCues=[
+   {re:/\b(phone cases?|iphone cases?|mobile phone covers?)\b/i,category:"cell-phones",subcategory:"phone-cases"},
+   {re:/\b(screen protectors?|tempered glass protectors?)\b/i,category:"cell-phones",subcategory:"screen-protectors"},
+   {re:/\b(phone chargers?|usb chargers?|charging cables?)\b/i,category:"cell-phones",subcategory:"chargers"},
+   {re:/\b(refrigerators?|fridge freezers?)\b/i,category:"appliances",subcategory:"refrigerators"},
+   {re:/\b(washing machines?)\b/i,category:"appliances",subcategory:"washing-machines"},
+   {re:/\b(routers?|network switches?)\b/i,category:"computing",subcategory:"networking"},
+   {re:/\b(keyboards?|computer mice|computer mouse)\b/i,category:"computing",subcategory:"peripherals"},
+   {re:/\b(solid state drives?|ssd|hard drives?|memory cards?)\b/i,category:"computing",subcategory:"storage-memory"},
+   {re:/\b(power drills?|cordless drills?|angle grinders?)\b/i,category:"tools-home-improvement",subcategory:"power-tools"},
+   {re:/\b(tents?|sleeping bags?)\b/i,category:"sports-outdoors",subcategory:"camping"},
+   {re:/\b(dog food|dog collars?|dog leads?)\b/i,category:"pet-supplies",subcategory:"dogs"},
+   {re:/\b(cat litter|cat food|cat trees?)\b/i,category:"pet-supplies",subcategory:"cats"}
+  ];
+  const evidence=[...cues,...extraCues].filter(c=>ADMIN_LISTING_CATEGORIES[c.category]?.includes(c.subcategory)).map(c=>{
+    const titleHit=c.re.test(title),descHit=c.re.test(description),specHit=c.re.test(technical),sourceHit=c.re.test(sourcePath);
+    const accessoryTarget=["phone-cases","screen-protectors","chargers","computer-accessories"].includes(c.subcategory);
+    const score=accessory&&!accessoryTarget?0:(titleHit?5:0)+(descHit?1:0)+(specHit?3:0)+(sourceHit?4:0);
+    return {...c,score,titleHit,descHit,specHit,sourceHit};
+  }).filter(c=>c.score>0).sort((a,b)=>b.score-a.score);
+  const top=evidence[0],runner=evidence.find(c=>c.category!==top?.category||c.subcategory!==top?.subcategory);
+  const cue=top&&top.score>=4&&(!runner||top.score-runner.score>=2)?top:undefined;
+  const reasons=cue?[cue.titleHit?"Title match":"",cue.descHit?"Description match":"",cue.specHit?"Specification match":"",cue.sourceHit?"Supplier category match":""].filter(Boolean):["Insufficient or conflicting evidence"];
   const proposedCat=approved?l.category:(cue?.category||l.category);
   const proposedSub=approved?l.subcategory:(cue?.subcategory||l.subcategory);
   const inSub=all.filter(x=>x.category===proposedCat&&x.subcategory===proposedSub&&x.visible);
@@ -1600,7 +1629,7 @@ async function classifyCategoryBatch(ids:number[]){
   const best=ranked[0];
   const ambiguous=ranked.length>1&&ranked[1].score===best?.score;
   const sameParent=proposedCat===l.category&&proposedSub===l.subcategory;
-  return {id:l.id,title:l.title,category:l.category,subcategory:l.subcategory,currentThird:String(l.subsubcategory||spec.admin_third_level_slug||""),approved,approvedAt:spec.admin_category_review_approved_at||l.historical_approved_at||null,suggestedCategory:proposedCat,suggestedSubcategory:proposedSub,suggestedThird:approved?String(l.subsubcategory||spec.admin_third_level_slug||""):(!ambiguous&&best?.score>=0.5?best.slug:sameParent?String(l.subsubcategory||spec.admin_third_level_slug||""):""),thirdName:best?.name||"",thirdVisible:best?.visible??false,confidence:!accessory&&!ambiguous&&best?.score>=0.8&&best.matched>=2?"high":!ambiguous&&(cue||best?.score>=0.5)?"medium":"low",needsReview:!approved};
+  return {id:l.id,title:l.title,category:l.category,subcategory:l.subcategory,currentThird:String(l.subsubcategory||spec.admin_third_level_slug||""),approved,approvedAt:spec.admin_category_review_approved_at||l.historical_approved_at||null,suggestedCategory:proposedCat,suggestedSubcategory:proposedSub,suggestedThird:approved?String(l.subsubcategory||spec.admin_third_level_slug||""):(!ambiguous&&best?.score>=0.5?best.slug:sameParent?String(l.subsubcategory||spec.admin_third_level_slug||""):""),thirdName:best?.name||"",thirdVisible:best?.visible??false,confidence:!accessory&&!ambiguous&&best?.score>=0.8&&best.matched>=2?"high":!ambiguous&&(cue||best?.score>=0.5)?"medium":"low",source,sourceCategory:sourcePath,evidence:reasons,needsReview:!approved};
  });
 
  return results;
