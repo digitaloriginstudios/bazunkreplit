@@ -28,7 +28,7 @@ import { useMarketplaceRegion } from "@/hooks/useMarketplaceRegion";
 
 const API_BASE=(import.meta.env.VITE_API_URL||import.meta.env.VITE_API_BASE_URL||"https://bazunk-api.onrender.com").replace(/\/$/,"");
 
-type SortKey = "newest" | "price-asc" | "price-desc" | "views" | "price-lowest";
+type SortKey = "oldest" | "az" | "za" | "newest" | "price-asc" | "price-desc" | "views" | "price-lowest";
 
 interface ApiListing {
   id: number;
@@ -492,7 +492,7 @@ export function BrowsePage({collection}:{collection?:"deals"|"eco"} = {}) {
     setFreeShipping(url.get("freeShipping")==="true");
     setListedWithin(url.get("listedWithin")||"any");
     const sorting=url.get("sort");
-    if(sorting&&["newest","price-asc","price-desc","price-lowest","views"].includes(sorting))setSort(sorting as SortKey);
+    if(sorting&&["newest","oldest","az","za","price-asc","price-desc","price-lowest","views"].includes(sorting))setSort(sorting as SortKey);
   },[rawSearch]);
 
   // Keep query in sync with URL
@@ -579,6 +579,9 @@ export function BrowsePage({collection}:{collection?:"deals"|"eco"} = {}) {
 
   const SORT_OPTIONS: { key: SortKey; label: string }[] = [
     { key: "newest",    label: "Newest First" },
+    { key: "oldest", label: "Oldest First" },
+    { key: "az", label: "Title A–Z" },
+    { key: "za", label: "Title Z–A" },
     { key: "price-asc", label: "Price: Low to High" },
     { key: "price-desc",label: "Price: High to Low" },
     { key: "views",     label: "Most Viewed" },
@@ -931,7 +934,7 @@ export function BrowsePage({collection}:{collection?:"deals"|"eco"} = {}) {
             <div className="relative">
               <div className="flex gap-2 overflow-x-auto pb-2 pr-10 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" style={{scrollSnapType:"x proximity",WebkitOverflowScrolling:"touch"}} role="group" aria-label="Quick sorting, swipe horizontally for more options" data-testid="mobile-browse-sort">
             {([
-              ["newest","Newest"],["price-asc","Lowest £"],["price-desc","Highest £"],["views","Popular"]
+              ["newest","Newest"],["price-asc","Lowest £"],["price-desc","Highest £"],["views","Popular"],["oldest","Oldest"],["az","A–Z"],["za","Z–A"]
             ] as const).map(([value,label])=><button key={value} type="button"
               onClick={()=>setSort(value)} aria-pressed={sort===value}
               className={`min-h-11 shrink-0 snap-start rounded-full border px-4 text-sm font-bold ${sort===value?"border-indigo-600 bg-indigo-600 text-white":"border-slate-300 bg-white text-slate-900 dark:border-slate-500 dark:bg-[#1b3151] dark:text-white"}`}>
