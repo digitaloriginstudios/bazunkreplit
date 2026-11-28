@@ -190,6 +190,24 @@ async function queueSupplierCatalogue(after:number, staleOnly:boolean){
  return {queued:jobs.rows.length,linked:ids.length,next:ids.length===200?ids[ids.length-1]:null};
  });
 }
+
+let supplierCatalogueBusy=false;
+setInterval(async()=>{
+ if(supplierCatalogueBusy)return;
+ supplierCatalogueBusy=true;
+ try{
+ const enabled=(await db.execute(sql`SELECT value FROM supplier_review_settings WHERE key='enabled'`)).rows[0]?.value;
+ if(enabled!==true)return;
+ const cursor=(await db.execute(sql`SELECT value FROM supplier_review_settings WHERE key='catalogue_cursor'`)).rows[0]?.value;
+ const result=await queueSupplierCatalogue(Number(cursor)||0,true);
+ await db.execute(sql`INSERT INTO supplier_review_settings(key,value) VALUES('catalogue_cursor',${JSON.stringify(result.next??0)}::jsonb) ON CONFLICT(key) DO UPDATE SET value=excluded.value`);
+ }catch{/* next scheduled scan retries */}finally{supplierCatalogueBusy=false;}
+},300000).unref();
+router.patch("/admin/supplier-reviews/automation",async(req,res)=>{
+ if(typeof req.body?.enabled!=="boolean"){res.status(400).json({error:"Invalid automation setting"});return;}
+ try{await db.execute(sql`INSERT INTO supplier_review_settings(key,value) VALUES('enabled',${JSON.stringify(req.body.enabled)}::jsonb) ON CONFLICT(key) DO UPDATE SET value=excluded.value`);res.json({ok:true});}catch{res.status(500).json({error:"Unable to save automation"});}
+});
+
 router.post("/admin/supplier-reviews/catalogue",async(req,res)=>{
  const after=Number(req.body?.after??0);
  if(!Number.isSafeInteger(after)||after<0){res.status(400).json({error:"Invalid catalogue cursor"});return;}
