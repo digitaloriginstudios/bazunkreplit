@@ -10,7 +10,7 @@ import { recordCashbackForSession } from "./cashback.js";
 import { ensureFindItTables } from "./findIt.js";
 
 export type SaleKind = "auction" | "flash" | "find_it";
-type Sale = { id:string; seller_email:string; title:string; image:string|null; category:string|null; price:number; source:string; region?:string; budgetMinor?:number };
+type Sale = { id:string; seller_email:string; title:string; image:string|null; category:string|null; price:number; source:string; region?:string; budgetMinor?:number; variantSku?:string; supplierSku?:string };
 async function schema() {
   await db.execute(sql`CREATE TABLE IF NOT EXISTS special_checkout_reservations (
     source TEXT PRIMARY KEY, buyer_email TEXT NOT NULL, stripe_session_id TEXT UNIQUE,
@@ -18,7 +18,7 @@ async function schema() {
     fulfilled_at TIMESTAMPTZ
   )`);
 }
-async function getSale(kind: SaleKind, id:string, buyer:string):Promise<Sale> {
+async function getSale(kind: SaleKind, id:string, buyer:string, variantSku?:string):Promise<Sale> {
   if(kind==="find_it"){
     await ensureFindItTables();
     const r=(await db.execute(sql`SELECT o.id,o.seller_email,o.item_title,o.photo,o.price_minor,
@@ -46,17 +46,29 @@ async function getSale(kind: SaleKind, id:string, buyer:string):Promise<Sale> {
   } else if(row.status !== "active" || new Date(row.starts_at).getTime() > Date.now() || new Date(row.ends_at).getTime() <= Date.now()) {
     throw new Error("Flash sale is no longer active");
   }
-  const originalPrice = Number(kind === "auction" ? row.winner_bid : row.sale_price);
-  const currency = row.currency == null ? null : String(row.currency).toUpperCase();
+  let variant:any;
+  if(kind==="flash"){
+    const table=(await db.execute(sql`SELECT to_regclass('public.flash_sale_variations') AS name`)).rows[0]?.name;
+    if(table){
+      const variants=(await db.execute(sql`SELECT * FROM flash_sale_variations WHERE sale_id=${id}`)).rows;
+      if(variants.length){
+        variant=variants.find(v=>v.variant_sku===variantSku);
+        if(!variant || Number(variant.sold_quantity)>=Number(variant.allocated_quantity)) throw Error("Choose an available flash sale variation");
+        if(Number(variant.allocated_quantity)!==1) throw Error("Multi-unit variation checkout is not enabled");
+      } else if(variantSku) throw Error("Unknown variation");
+    } else if(variantSku) throw Error("Variation checkout unavailable");
+  } else if(variantSku) throw Error("Variations are only supported for flash sales");
+  const originalPrice = Number(variant?.sale_price ?? (kind === "auction" ? row.winner_bid : row.sale_price));
+  const currency = (variant?.currency ?? row.currency) == null ? null : String(variant?.currency ?? row.currency).toUpperCase();
   if (currency && !["GBP","USD"].includes(currency)) throw new Error("Unsupported sale currency");
   if (!currency && row.marketplace_region === "us") throw new Error("Sale currency requires confirmation before checkout");
   const price = currency === "USD" ? await convertPaymentAmount(originalPrice,"USD","GBP") : originalPrice;
   if (!Number.isFinite(price) || price <= 0) throw new Error("Invalid sale price");
-  return {id, seller_email:String(row.seller_email), title:String(row.title),image:kind==="auction" ? (Array.isArray(row.images) ? String(row.images[0] ?? "") || null : null) : row.image ?? null,category:row.category ?? null, price,source:`${kind}:${id}`};
+  return {id, seller_email:String(row.seller_email), title:String(row.title)+(variant ? " · "+variant.label : ""),image:variant?.image ?? (kind==="auction" ? (Array.isArray(row.images) ? String(row.images[0] ?? "") || null : null) : row.image ?? null),category:row.category ?? null, price,variantSku:variant?.variant_sku,supplierSku:variant?.supplier_sku,source:variant ? `flash:${id}:${encodeURIComponent(variant.variant_sku)}` : `${kind}:${id}`};
 }
-export async function startSpecialCheckout(kind:SaleKind,id:string,buyer:string,origin:string) {
+export async function startSpecialCheckout(kind:SaleKind,id:string,buyer:string,origin:string,variantSku?:string) {
   await schema();
-  const sale=await getSale(kind,id,buyer);
+  const sale=await getSale(kind,id,buyer,variantSku);
   const existing=(await db.execute(sql`SELECT buyer_email,stripe_session_id,expires_at,fulfilled_at FROM special_checkout_reservations WHERE source=${sale.source}`)).rows[0] as any;
   if(existing) {
     if(existing.fulfilled_at)throw new Error("This sale has already been purchased");
@@ -108,7 +120,7 @@ export async function startSpecialCheckout(kind:SaleKind,id:string,buyer:string,
         ...(quote.deliveryMinor?[{price_data:{currency:"gbp",unit_amount:quote.deliveryMinor,product_data:{name:"Delivery"}},quantity:1}]:[])
       ],
       metadata:{type:"special_sale",kind,source:sale.source,saleId:id,buyerEmail:buyer,
-        sellerEmail:sale.seller_email,feePolicy:quote.policy,
+        sellerEmail:sale.seller_email,feePolicy:quote.policy,...(sale.variantSku ? {variantSku:sale.variantSku,supplierSku:sale.supplierSku ?? ""} : {}),
         priceMinor:String(item.priceMinor),protectionMinor:String(quote.buyerProtectionMinor),
         sellerFeeMinor:String(quote.units[0].sellerFeeMinor),sellerNetMinor:String(quote.units[0].sellerNetMinor),
         deliveryMinor:String(quote.deliveryMinor),totalMinor:String(quote.totalMinor)},
@@ -152,7 +164,12 @@ export async function fulfillSpecialCheckout(sessionId:string) {
     // A paid flash-sale checkout must remove the item from active sale discovery.
     // Auction checkout already requires status='ended'; retain that status so
     // auction history and winner information remain available.
-    if (m.kind === "flash") {
+    if (m.kind === "flash" && m.variantSku) {
+      await tx.execute(sql`SELECT id FROM flash_sales WHERE id=${m.saleId} FOR UPDATE`);
+      const updated=await tx.execute(sql`UPDATE flash_sale_variations SET sold_quantity=sold_quantity+1 WHERE sale_id=${m.saleId} AND variant_sku=${m.variantSku} AND sold_quantity<allocated_quantity RETURNING variant_sku`);
+      if(!updated.rows.length) throw Error("Paid variation stock requires reconciliation");
+      await tx.execute(sql`UPDATE flash_sales SET status='ended',updated_at=NOW() WHERE id=${m.saleId} AND NOT EXISTS (SELECT 1 FROM flash_sale_variations WHERE sale_id=${m.saleId} AND sold_quantity<allocated_quantity)`);
+    } else if (m.kind === "flash") {
       await tx.execute(sql`UPDATE flash_sales SET status='ended',updated_at=NOW()
         WHERE id=${m.saleId} AND status='active'`);
     }
