@@ -1,3 +1,4 @@
+import { socialOpsMigrations } from "./lib/socialOpsMigrations.js";
 import { startShortProcessing } from "./lib/shortProcessing.js";
 import { discoveryMigrations } from "./lib/discoveryMigrations.js";
 import { shortMigrations } from "./lib/shortMigrations.js";
@@ -210,7 +211,7 @@ async function runAppMigrations() {
   await run(sql`ALTER TABLE listings ADD COLUMN IF NOT EXISTS handling_charge NUMERIC(10,2)`, "listings.handling_charge");
   await run(sql`ALTER TABLE listings ADD COLUMN IF NOT EXISTS quantity INTEGER`, "listings.quantity");
   await run(sql`ALTER TABLE listings ADD COLUMN IF NOT EXISTS sku TEXT`, "listings.sku");
-  for (const [label, statement] of [...collectionMigrations, ...storyPollMigrations, ...creatorMigrations, ...shortMigrations, ...discoveryMigrations]) await run(statement, label);
+  for (const [label, statement] of [...collectionMigrations, ...storyPollMigrations, ...creatorMigrations, ...shortMigrations, ...discoveryMigrations, ...socialOpsMigrations]) await run(statement, label);
 
   await run(sql`
     CREATE TABLE IF NOT EXISTS listing_promotions (
@@ -378,6 +379,8 @@ async function runAppMigrations() {
   `, "orders");
 
   await run(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS stripe_session_id TEXT`, "orders.stripe_session_id");
+  await run(sql`CREATE INDEX CONCURRENTLY IF NOT EXISTS social_commission_orders_recent_idx
+    ON orders(created_at DESC) WHERE stripe_session_id IS NOT NULL`, "social_commission_orders_recent_idx");
   await run(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS line_no INTEGER`, "orders.line_no");
   await run(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS buyer_protection_fee NUMERIC(10,2) NOT NULL DEFAULT 0`, "orders.buyer_protection_fee");
   await run(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS seller_fee NUMERIC(10,2) NOT NULL DEFAULT 0`, "orders.seller_fee");

@@ -1,3 +1,4 @@
+import { SocialNavigation } from "@/components/SocialNavigation";
 import { useAuth } from "@clerk/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
@@ -520,9 +521,7 @@ export function SocialDiscoveryPage() {
     <>
       <Navbar />
       <main className="mx-auto min-h-[65vh] max-w-3xl space-y-4 px-4 py-8">
-        <Link href="/social" className="text-sm font-semibold underline">
-          Bazunk Social
-        </Link>
+        <SocialNavigation />
         {!isLoaded ? (
           <p role="status">Loading…</p>
         ) : isSignedIn ? (

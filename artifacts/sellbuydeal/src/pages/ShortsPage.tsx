@@ -1,3 +1,4 @@
+import { SocialNavigation } from "@/components/SocialNavigation";
 import { useAuth } from "@clerk/react";
 import {
   useCallback,
@@ -536,6 +537,12 @@ function ShortCard({ video, active }: { video: Short; active: boolean }) {
         >
           {report ? "Cancel report" : "Report video"}
         </button>
+        <Link
+          className={activityButton}
+          href={`/legal/social-copyright?url=${encodeURIComponent(`https://www.bazunk.com/social/shorts?video=${video.id}`)}`}
+        >
+          Report copyright
+        </Link>
       </div>
       {report && (
         <form
@@ -788,9 +795,7 @@ export function ShortsPage() {
     <>
       <Navbar />
       <main className="mx-auto min-h-[65vh] max-w-xl space-y-4 px-4 py-8">
-        <Link href="/social" className="text-sm font-semibold underline">
-          Bazunk Social
-        </Link>
+        <SocialNavigation />
         {!isLoaded ? (
           <p role="status">Loading…</p>
         ) : isSignedIn ? (

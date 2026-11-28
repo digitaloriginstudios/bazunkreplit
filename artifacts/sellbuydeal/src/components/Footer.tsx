@@ -29,6 +29,7 @@ export function Footer() {
           <nav className="bz-compact-footer-links" aria-label="Footer links">
             <Link href="/privacy"><ShieldCheck size={20}/> <span>Privacy</span></Link>
             <Link href="/terms"><FileText size={20}/> <span>Terms</span></Link>
+            <Link href="/legal/social-copyright"><FileText size={20}/> <span>Copyright reports</span></Link>
             <Link href="/cookies"><Cookie size={20}/> <span>Cookies</span></Link>
             <Link href="/support"><Mail size={20}/> <span>Contact</span></Link>
             <Link href="/our-sites"><Globe2 size={20}/> <span>Our Sites</span></Link>

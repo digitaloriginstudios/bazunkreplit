@@ -1,0 +1,45 @@
+name: Social operations regression
+on:
+  pull_request:
+    paths:
+      - 'artifacts/api-server/**'
+      - 'artifacts/sellbuydeal/**'
+      - 'lib/**'
+      - 'tests/mobile/social-ops.mjs'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/social-operations.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Test API permissions, moderation, fraud signals and usage
+        run: pnpm --filter @workspace/api-server exec node --test test/socialOps.test.mjs
+      - run: pnpm exec tsc --build --force
+      - run: pnpm --filter @workspace/sellbuydeal run typecheck
+      - run: npm install --prefix tests/mobile --no-save --no-package-lock playwright@1.56.1
+      - run: tests/mobile/node_modules/.bin/playwright install --with-deps chromium
+      - name: Exercise mobile and desktop operations flows
+        run: |
+          key=$(node -p 'Buffer.from("clerk.example.test$").toString("base64")')
+          VITE_CLERK_PUBLISHABLE_KEY="pk_test_$key" VITE_API_URL=http://127.0.0.1:4179 \
+            pnpm --filter @workspace/sellbuydeal run dev --port 4179 --strictPort >/tmp/bazunk-social-vite.log 2>&1 &
+          trap 'kill "$!" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do
+            if curl --fail --silent http://127.0.0.1:4179/legal/social-copyright >/dev/null; then break; fi
+            if [ "$attempt" = 20 ]; then cat /tmp/bazunk-social-vite.log; exit 1; fi
+            sleep 1
+          done
+          node tests/mobile/social-ops.mjs

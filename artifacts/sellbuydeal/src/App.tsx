@@ -1,3 +1,4 @@
+import React, { useEffect, useRef, useState } from "react";
 import {RegionalPromotions} from "@/components/RegionalGrowth";
 import {AdminInternationalPage} from "@/pages/admin/AdminInternationalPage";
 import {RegionalMarketplacePage,regionalMarkets} from "@/pages/RegionalMarketplacePage";
@@ -9,7 +10,6 @@ import { Switch, Route, Router as WouterRouter, useLocation, Redirect } from "wo
 const AdminGoLivePage = React.lazy(() => import("@/pages/admin/AdminGoLivePage").then(module => ({ default: module.AdminGoLivePage })));
 const AdminLiveCommercePage = React.lazy(() => import("@/pages/admin/AdminLiveCommercePage").then(module => ({ default: module.AdminLiveCommercePage })));
 const AdminDemoCreatorPage = React.lazy(() => import("@/pages/admin/AdminDemoCreatorPage").then(module => ({ default: module.AdminDemoCreatorPage })));
-import React, { useEffect, useRef, useState } from "react";
 import { ClerkProvider, ClerkLoaded, ClerkLoading, SignIn, SignUp, useClerk, useAuth } from "@clerk/react";
 import { shadcn } from "@clerk/themes";
 
@@ -105,6 +105,8 @@ const ImporterWorkspacePage = React.lazy(() => import("@/pages/ImporterWorkspace
 import {DiscoveryPage,discoveryPages} from "@/pages/DiscoveryPage";
 import { BrowsePage } from "@/pages/BrowsePage";
 const CreatorsPage = React.lazy(() => import("@/pages/CreatorsPage").then(module => ({ default: module.CreatorsPage })));
+const SocialCopyrightPage = React.lazy(() => import("@/pages/SocialCopyrightPage").then(module => ({default:module.SocialCopyrightPage})));
+const AdminSocialOpsPage = React.lazy(() => import("@/pages/admin/AdminSocialOpsPage").then(module => ({default:module.AdminSocialOpsPage})));
 const SocialDiscoveryPage = React.lazy(() => import("@/pages/SocialDiscoveryPage").then(module => ({default:module.SocialDiscoveryPage})));
 const AdminSocialDiscoveryPage = React.lazy(() => import("@/pages/admin/AdminSocialDiscoveryPage").then(module => ({default:module.AdminSocialDiscoveryPage})));
 const ShortsPage = React.lazy(() => import("@/pages/ShortsPage").then(module => ({ default: module.ShortsPage })));
@@ -464,6 +466,7 @@ function Router() {
       <Route path="/creators/studio">{() => <FeatureGate feature="social" name="Bazunk Social"><FeatureGate feature="social_creators" name="Creator storefronts"><CreatorsPage studio /></FeatureGate></FeatureGate>}</Route>
       <Route path="/creators/:slug">{() => <FeatureGate feature="social" name="Bazunk Social"><FeatureGate feature="social_creators" name="Creator storefronts"><CreatorsPage /></FeatureGate></FeatureGate>}</Route>
       <Route path="/creators">{() => <FeatureGate feature="social" name="Bazunk Social"><FeatureGate feature="social_creators" name="Creator storefronts"><CreatorsPage /></FeatureGate></FeatureGate>}</Route>
+      <Route path="/legal/social-copyright" component={SocialCopyrightPage} />
       <Route path="/social/discover">{() => <FeatureGate feature="social" name="Bazunk Social"><FeatureGate feature="social_discovery" name="Social discovery"><SocialDiscoveryPage /></FeatureGate></FeatureGate>}</Route>
       <Route path="/social/shorts">{() => <FeatureGate feature="social" name="Bazunk Social"><FeatureGate feature="social_shorts" name="Bazunk Shorts"><ShortsPage /></FeatureGate></FeatureGate>}</Route>
       <Route path="/social/polls/:id">{() => <FeatureGate feature="social" name="Bazunk Social"><FeatureGate feature="social_polls" name="Product polls"><ProductPollsPage /></FeatureGate></FeatureGate>}</Route>
@@ -515,6 +518,7 @@ function Router() {
       <Route path="/admin/live-commerce" component={AdminLiveCommercePage} />
       <Route path="/admin/demo-creator" component={AdminDemoCreatorPage} />
       <Route path="/admin/dashboard" component={AdminWordPressDashboard} />
+      <Route path="/admin/social-ops" component={AdminSocialOpsPage} />
       <Route path="/admin/social-discovery" component={AdminSocialDiscoveryPage} />
       <Route path="/admin/social-shorts" component={AdminShortsPage} />
       <Route path="/admin/affiliates" component={AdminAffiliatesPage} />
