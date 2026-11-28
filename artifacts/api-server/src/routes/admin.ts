@@ -1,3 +1,4 @@
+import { planFlashVariants } from "../lib/flashSaleVariants.js";
 import { convertListings } from "../lib/listingSaleConversions.js";
 import adminInternationalRouter, {publicInternationalRouter} from "./adminInternational.js";
 import { FEATURE_DEFINITIONS as PUBLIC_FEATURE_DEFINITIONS, resolveFeatureValue } from "../lib/featureFlags.js";
@@ -1482,6 +1483,26 @@ void db.execute(sql`UPDATE listings
  AND title ~* '(gaming chair|gaming desk|gaming furniture|racing chair)'`)
  .then(result=>logger.info({count:result.rowCount},"Gaming furniture category migration complete"))
  .catch(err=>logger.error({err},"Gaming furniture category migration failed"));
+
+router.post("/admin/listings/convert/preview", async (req, res) => {
+  const { ids, percentage, quantity = 1 } = req.body ?? {};
+  if (!Array.isArray(ids) || !ids.length || ids.length > 50 || ids.some(id => !Number.isSafeInteger(id) || id < 1 || id > 2147483647) || !Number.isInteger(percentage) || percentage < 1 || percentage > 99 || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 1000) {
+    res.status(400).json({error:"Invalid preview settings."}); return;
+  }
+  try {
+    const rows = (await db.execute(sql`SELECT id,title,currency,specifications,status,quantity FROM listings WHERE id IN (${sql.join(ids.map((id:number)=>sql`${id}`),sql`,`)})`)).rows;
+    const results = ids.map((id:number) => {
+      const row = rows.find(r=>Number(r.id)===id);
+      if (!row || row.status !== "active") return {listingId:id,variants:[],reason:"Listing unavailable."};
+      try {
+        const specs = typeof row.specifications === "string" ? JSON.parse(row.specifications || "{}") : row.specifications || {};
+        const variants = planFlashVariants(specs, String(row.currency).toUpperCase(), percentage, undefined, quantity);
+        return {listingId:id,currency:row.currency,variants,reason:variants.length ? "Preview only — variation checkout not enabled." : "No eligible variations."};
+      } catch { return {listingId:id,variants:[],reason:"Invalid variation data."}; }
+    });
+    res.json({results,previewOnly:true});
+  } catch (err) { logger.error({err},"Flash variation preview failed"); res.status(500).json({error:"Could not preview variations."}); }
+});
 
 router.post("/admin/listings/convert", async (req, res) => {
   const { kind, ids, hours, percentage, increment = 1, copyStockConfirmed } = req.body ?? {};
