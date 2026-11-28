@@ -114,7 +114,16 @@ router.get("/flash-sales/:id", async (req, res) => {
   if (result.rows.length === 0) { res.status(404).json({ error: "Not found" }); return; }
   const exists=(await db.execute(sql`SELECT to_regclass('public.flash_sale_variations') AS name`)).rows[0]?.name;
   const variations=exists ? (await db.execute(sql`SELECT variant_sku,label,image,original_price,sale_price,currency,GREATEST(allocated_quantity-sold_quantity,0) AS available_quantity FROM flash_sale_variations WHERE sale_id=${id} ORDER BY label,variant_sku`)).rows : [];
-  res.json({...result.rows[0],variations,variation_checkout_enabled:false});
+  let supplierReviewSummary: unknown=null;
+  let supplierReviews: unknown[]=[];
+  try{
+    const source=(await db.execute(sql`SELECT listing_id FROM listing_flash_sale_copies WHERE sale_id=${req.params.id} LIMIT 1`)).rows[0];
+    if(source){
+      supplierReviewSummary=(await db.execute(sql`SELECT s.rating,s.review_count FROM supplier_review_listing_links l JOIN supplier_review_summaries s USING(provider,external_product_id) WHERE l.listing_id=${source.listing_id} AND l.provider='aliexpress'`)).rows[0]??null;
+      supplierReviews=(await db.execute(sql`SELECT r.id::text,r.rating,r.review_text,r.variation_label,r.reviewed_at FROM supplier_review_listing_links l JOIN supplier_reviews r USING(provider,external_product_id) WHERE l.listing_id=${source.listing_id} AND l.provider='aliexpress' AND r.publication_allowed AND r.moderation_status='approved' ORDER BY r.reviewed_at DESC NULLS LAST,r.id DESC LIMIT 50`)).rows;
+    }
+  }catch{/* Optional review data must not block sale detail. */}
+  res.json({supplierReviewSummary,supplierReviews,...result.rows[0],variations,variation_checkout_enabled:false});
 });
 
 router.post("/flash-sales", async (req, res) => {
