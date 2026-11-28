@@ -32,6 +32,7 @@ const NAV = [
   { label: "Seller Compliance", href: "/admin/seller-compliance", icon: ShieldCheck },
   { label: "TrustProof", href: "/admin/trust-proof", icon: ShieldCheck },
   { label: "Listings", href: "/admin/listings", icon: Package },
+  { label: "Category Auditor", href: "/admin/category-auditor", icon: Package },
   { label: "Categories", href: "/admin/categories", icon: FolderTree },
   { label: "Importer Control", href: "/admin/importer-control", icon: Package },
   { label: "Snap & Sell AI", href: "/admin/snap-sell", icon: Camera },
@@ -71,7 +72,7 @@ const NAV = [
 ];
 
 const NAV_GROUPS = [
- {id:"listings",label:"Listings",href:"/admin/listings",icon:Package,pages:["Listings","Classifieds","Auctions","Flash Sales","Snap & Sell AI","DealPilot","Find It","Demo Creator"]},
+ {id:"listings",label:"Listings",href:"/admin/listings",icon:Package,pages:["Listings","Category Auditor","Classifieds","Auctions","Flash Sales","Snap & Sell AI","DealPilot","Find It","Demo Creator"]},
  {id:"categories",label:"Categories & Taxonomy",href:"/admin/categories",icon:FolderTree,pages:["Categories"]},
  {id:"orders",label:"Orders",href:"/admin/orders",icon:ShoppingCart,pages:["Orders","Disputes","Returns"]},
  {id:"customers",label:"Customers",href:"/admin/users",icon:Users,pages:["Users"]},
