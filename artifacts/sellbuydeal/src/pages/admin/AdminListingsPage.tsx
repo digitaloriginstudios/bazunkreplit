@@ -354,7 +354,7 @@ export function AdminListingsPage() {
           if(!response.ok)throw Error("Could not enumerate listings");
           const page=await response.json();
           const rows=page.listings||[];
-          rows.forEach((x:Listing)=>{if(auditorPage&&auditCategory&&x.category!==auditCategory)return;if(auditorPage&&auditSource&&String(parseSpecs(x.specifications)?.source||"manual").toLowerCase()!==auditSource)return;if(!auditorPage||auditLimit==="all"||collected.size<Number(auditLimit))collected.add(Number(x.id));});
+          rows.forEach((x:Listing)=>{if(auditorPage&&auditCategory&&x.category!==auditCategory)return;if(auditorPage&&auditSource&&!String(parseSpecs(x.specifications)?.source||"manual").toLowerCase().replace(/[^a-z]/g,"").startsWith(auditSource))return;if(!auditorPage||auditLimit==="all"||collected.size<Number(auditLimit))collected.add(Number(x.id));});
           if(auditorPage&&auditLimit!=="all"&&collected.size>=Number(auditLimit))break;
           setAuditProgress(`Found ${collected.size} listings…`);
           if(rows.length<50||offset+rows.length>=Number(page.total))break;
