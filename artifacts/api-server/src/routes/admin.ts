@@ -1784,6 +1784,7 @@ async function ensureGapSettings(){
  await db.execute(sql`CREATE TABLE IF NOT EXISTS category_gap_settings(id integer PRIMARY KEY CHECK(id=1),mode text NOT NULL DEFAULT 'suggest',minimum integer NOT NULL DEFAULT 10)`);
  await db.execute(sql`INSERT INTO category_gap_settings(id) VALUES(1) ON CONFLICT DO NOTHING`);
  await db.execute(sql`CREATE TABLE IF NOT EXISTS category_gap_history(id uuid PRIMARY KEY,category text NOT NULL,subcategory text NOT NULL,slug text NOT NULL,previous_visible boolean,created_at timestamptz NOT NULL DEFAULT now(),undone_at timestamptz)`);
+ await db.execute(sql`ALTER TABLE category_gap_history ADD COLUMN IF NOT EXISTS before_data jsonb, ADD COLUMN IF NOT EXISTS after_data jsonb`);
 }
 async function expandAuditGaps(results:any[]){
  await ensureGapSettings();
@@ -1805,6 +1806,35 @@ router.patch("/admin/category-gap-settings",requireAdmin,async(req,res)=>{const 
 router.get("/admin/listings/category-audits/:id/gaps",requireAdmin,async(req,res)=>{
  try{const job=(await db.execute(sql`SELECT results FROM category_audit_jobs WHERE id=${req.params.id}::uuid AND status='completed'`)).rows[0];if(!job){res.status(404).json({error:"Completed audit required"});return;}res.json({gaps:await collectCategoryGaps(job.results as any[])});}catch(err){logger.error({err},"Category gap detection failed");res.status(400).json({error:"Could not detect category gaps"});}
 });
+router.get("/admin/category-gap-history",requireAdmin,async(req,res)=>{try{await ensureGapSettings();res.json({history:(await db.execute(sql`SELECT id,category,subcategory,slug,created_at,undone_at,previous_visible FROM category_gap_history ORDER BY created_at DESC LIMIT 100`)).rows});}catch{res.status(500).json({error:"Could not load category history"});}});
+router.post("/admin/category-gap-history/:id/rollback",requireAdmin,async(req,res)=>{
+ if(req.body?.confirm!==true){res.status(400).json({error:"Confirmation required"});return;}
+ try{await ensureGapSettings();await db.transaction(async tx=>{
+ await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('category-gap-expansion'))`);
+ await tx.execute(sql`LOCK TABLE listings, classified_ads, third_level_categories, category_display_overrides, site_settings IN SHARE ROW EXCLUSIVE MODE`);
+ const h=(await tx.execute(sql`SELECT * FROM category_gap_history WHERE id=${req.params.id}::uuid AND undone_at IS NULL FOR UPDATE`)).rows[0];if(!h)throw Error("History entry not found or already undone");
+ const c=String(h.category),sub=String(h.subcategory),slug=String(h.slug),before=h.before_data as any,after=h.after_data as any;
+ const later=(await tx.execute(sql`SELECT 1 FROM category_gap_history WHERE category=${c} AND subcategory=${sub} AND created_at>${h.created_at}::timestamptz AND undone_at IS NULL LIMIT 1`)).rows.length;if(later)throw Error("Undo newer category changes first");
+ const keys=["category_visible_"+c+"__"+sub,"category_display_"+c+"__"+sub];
+ const parent=(await tx.execute(sql`SELECT * FROM category_display_overrides WHERE category_slug=${c} AND subcategory_slug=${sub}`)).rows[0]||null;
+ const settings=(await tx.execute(sql`SELECT key,value FROM site_settings WHERE key IN (${sql.join(keys.map(k=>sql`${k}`),sql`,`)}) ORDER BY key`)).rows;
+ const third=slug?(await tx.execute(sql`SELECT * FROM third_level_categories WHERE category=${c} AND subcategory=${sub} AND slug=${slug}`)).rows[0]||null:null;
+ const equal=async(x:any,y:any)=>Boolean((await tx.execute(sql`SELECT ${JSON.stringify(x)}::jsonb=${JSON.stringify(y)}::jsonb AS same`)).rows[0]?.same);
+ if(after&&!(await equal({parent,settings,third},after)))throw Error("Category structure changed since expansion");
+ if(!after&&(!third||third.visible!==true))throw Error("Category no longer matches recorded activation");
+ const parentChanged=before&&!(await equal({parent:before.parent,settings:before.settings},{parent:after.parent,settings:after.settings}));
+ const used=(await tx.execute(sql`SELECT 1 FROM listings WHERE category=${c} AND subcategory=${sub} AND (${!!parentChanged} OR COALESCE(subsubcategory,NULLIF(specifications,'')::jsonb->>'admin_third_level_slug','')=${slug}) LIMIT 1`)).rows.length;
+ if(used)throw Error("Category contains listings; undo product reassignment first");
+ if(parentChanged&&(await tx.execute(sql`SELECT 1 FROM classified_ads WHERE category=${c} AND subcategory=${sub} LIMIT 1`)).rows.length)throw Error("Category contains classified ads");
+ if(slug){const old=before?before.third:(h.previous_visible===null?null:{visible:h.previous_visible});if(old)await tx.execute(sql`UPDATE third_level_categories SET visible=${Boolean(old.visible)} WHERE category=${c} AND subcategory=${sub} AND slug=${slug}`);else await tx.execute(sql`DELETE FROM third_level_categories WHERE category=${c} AND subcategory=${sub} AND slug=${slug}`);}
+ if(parentChanged){
+ if((await tx.execute(sql`SELECT 1 FROM third_level_categories WHERE category=${c} AND subcategory=${sub} LIMIT 1`)).rows.length)throw Error("Subcategory still has child categories");
+ if(before.parent)await tx.execute(sql`UPDATE category_display_overrides SET visible=${Boolean(before.parent.visible)} WHERE category_slug=${c} AND subcategory_slug=${sub}`);else await tx.execute(sql`DELETE FROM category_display_overrides WHERE category_slug=${c} AND subcategory_slug=${sub}`);
+ for(const key of keys){const old=before.settings.find((x:any)=>x.key===key);if(old)await tx.execute(sql`UPDATE site_settings SET value=${String(old.value)},updated_at=now() WHERE key=${key}`);else await tx.execute(sql`DELETE FROM site_settings WHERE key=${key}`);}
+ }
+ await tx.execute(sql`UPDATE category_gap_history SET undone_at=now() WHERE id=${req.params.id}::uuid`);
+ });await recordAdminAudit({req,category:"listings",action:"listings.category-gap-rollback",targetType:"category",targetId:req.params.id,summary:"Rolled back category structure"});res.json({updated:true});}catch(err){res.status(409).json({error:err instanceof Error?err.message:"Rollback failed"});}
+});
 router.post("/admin/listings/category-gaps",requireAdmin,async(req,res)=>{
  const {category,subcategory,subcategoryName,thirdName}=req.body||{};
  const slug=(v:string)=>v.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
@@ -1812,8 +1842,12 @@ router.post("/admin/listings/category-gaps",requireAdmin,async(req,res)=>{
  let thirdSlug=slug(thirdName);
  if(thirdName.trim()&&!thirdSlug){res.status(400).json({error:"Invalid third-level name"});return;}
  try{
+ await ensureGapSettings();
  await db.transaction(async tx=>{
  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('category-gap-expansion'))`);
+ const parentBefore=(await tx.execute(sql`SELECT * FROM category_display_overrides WHERE category_slug=${category} AND subcategory_slug=${subcategory}`)).rows[0]||null;
+ const settingKeys=["category_visible_"+category+"__"+subcategory,"category_display_"+category+"__"+subcategory];
+ const settingsBefore=(await tx.execute(sql`SELECT key,value FROM site_settings WHERE key IN (${sql.join(settingKeys.map(k=>sql`${k}`),sql`,`)}) ORDER BY key`)).rows;
  const builtIn=ADMIN_LISTING_CATEGORIES[category].includes(subcategory);
  if(!builtIn&&(!subcategoryName.trim()||slug(subcategoryName)!==subcategory))throw Error("New subcategory name must match its slug");
  if(!builtIn)await tx.execute(sql`INSERT INTO category_display_overrides(category_slug,subcategory_slug,name,sort_order,visible) VALUES(${category},${subcategory},${subcategoryName.trim()},9999,true) ON CONFLICT(category_slug,subcategory_slug) DO UPDATE SET visible=true`);
@@ -1821,7 +1855,12 @@ router.post("/admin/listings/category-gaps",requireAdmin,async(req,res)=>{
  const suffix=category+"__"+subcategory;
  await tx.execute(sql`INSERT INTO site_settings(key,value,updated_at) VALUES(${"category_visible_"+suffix},'true',now()),(${"category_display_"+suffix},'active',now()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=now()`);
  if(thirdSlug){const existing=(await tx.execute(sql`SELECT slug FROM third_level_categories WHERE category=${category} AND subcategory=${subcategory} AND (slug=${thirdSlug} OR lower(trim(name))=lower(trim(${thirdName}))) LIMIT 1`)).rows[0];if(existing)thirdSlug=String(existing.slug);}
+ const thirdBefore=thirdSlug?(await tx.execute(sql`SELECT * FROM third_level_categories WHERE category=${category} AND subcategory=${subcategory} AND slug=${thirdSlug}`)).rows[0]||null:null;
  if(thirdSlug)await tx.execute(sql`INSERT INTO third_level_categories(category,subcategory,slug,name,visible,sort_order) VALUES(${category},${subcategory},${thirdSlug},${thirdName.trim()},true,9999) ON CONFLICT(category,subcategory,slug) DO UPDATE SET visible=true`);
+ const parentAfter=(await tx.execute(sql`SELECT * FROM category_display_overrides WHERE category_slug=${category} AND subcategory_slug=${subcategory}`)).rows[0]||null;
+ const settingsAfter=(await tx.execute(sql`SELECT key,value FROM site_settings WHERE key IN (${sql.join(settingKeys.map(k=>sql`${k}`),sql`,`)}) ORDER BY key`)).rows;
+ const thirdAfter=thirdSlug?(await tx.execute(sql`SELECT * FROM third_level_categories WHERE category=${category} AND subcategory=${subcategory} AND slug=${thirdSlug}`)).rows[0]||null:null;
+ if(JSON.stringify([parentBefore,settingsBefore,thirdBefore])!==JSON.stringify([parentAfter,settingsAfter,thirdAfter]))await tx.execute(sql`INSERT INTO category_gap_history(id,category,subcategory,slug,previous_visible,before_data,after_data) VALUES(${randomUUID()}::uuid,${category},${subcategory},${thirdSlug},${thirdBefore?Boolean(thirdBefore.visible):null},${JSON.stringify({parent:parentBefore,settings:settingsBefore,third:thirdBefore})}::jsonb,${JSON.stringify({parent:parentAfter,settings:settingsAfter,third:thirdAfter})}::jsonb)`);
  });
  await recordAdminAudit({req,category:"listings",action:"listings.category-gap",targetType:"category",targetId:category+"/"+subcategory+"/"+thirdSlug,summary:"Approved category expansion",after:{category,subcategory,thirdSlug}});
  res.json({category,subcategory,thirdSlug});
