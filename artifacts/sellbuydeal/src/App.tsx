@@ -532,6 +532,7 @@ function Router() {
       <Route path="/admin/feature-flags">{() => { window.location.replace("/admin/feature-toggles"); return null; }}</Route>
       <Route path="/admin/products"><Redirect to="/admin/listings" /></Route>
       <Route path="/admin/listings" component={AdminListingsPage} />
+      <Route path="/admin/category-auditor" component={AdminListingsPage} />
       <Route path="/admin/listings/categories"><Redirect to="/admin/categories" /></Route>
       <Route path="/admin/categories" component={AdminCategoryManagerPage} />
       <Route path="/admin/imports" component={AdminImporterOverviewPage} />
