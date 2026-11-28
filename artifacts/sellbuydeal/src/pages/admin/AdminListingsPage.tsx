@@ -77,6 +77,16 @@ const STATUS_STYLE: Record<string, string> = {
 
 export function AdminListingsPage() {
   const { isAdmin, authFetch } = useAdmin();
+  const [reviewBusy,setReviewBusy]=useState<string|null>(null);
+  const [reviewMessages,setReviewMessages]=useState<Record<string,string>>({});
+  async function refreshSupplierRating(id:string|number){
+    const key=String(id);setReviewBusy(key);
+    try{const r=await authFetch("/api/admin/supplier-reviews/refresh-summary",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({listingId:Number(id)})});
+      if(!r.headers.get("content-type")?.includes("application/json"))throw Error("Review API unavailable");
+      const d=await r.json();if(!r.ok)throw Error(d.error||"Refresh failed");
+      setReviewMessages(old=>({...old,[key]:d.rating==null?"No supplier rating returned":"Supplier rating: "+d.rating+"/5"}));
+    }catch(e){setReviewMessages(old=>({...old,[key]:e instanceof Error?e.message:String(e)}));}finally{setReviewBusy(null);}
+  }
   const [location, setLocation] = useLocation();
   const auditorPage=location.split("?")[0]==="/admin/category-auditor";
 
@@ -791,6 +801,8 @@ export function AdminListingsPage() {
                       <div className="mt-3 flex flex-wrap items-center gap-2" aria-label={`Actions for ${l.title}`}>
                         <a href={`/listing/${l.public_url_token||l.public_id||l.id}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center rounded-lg border-2 border-white bg-[#334155] px-3 py-2 text-xs font-black !text-white hover:bg-[#475569]">View on Bazunk</a>
                         {aliExpressUrl && <button type="button" disabled={mediaBusy || catalogueMediaBusy} onClick={()=>void syncMedia([l.id])} className="rounded-lg bg-blue-700 px-3 py-2 text-xs font-bold text-white">Sync Media</button>}
+                        {aliExpressUrl && <button type="button" disabled={reviewBusy!==null} onClick={()=>void refreshSupplierRating(l.id)} className="rounded-lg bg-blue-700 px-3 py-2 text-xs font-bold text-white">{reviewBusy===String(l.id)?"Refreshing…":"Sync Review Rating"}</button>}
+                        {aliExpressUrl && reviewMessages[String(l.id)] && <span role="status" className="rounded bg-white px-2 py-1 text-xs text-gray-900">{reviewMessages[String(l.id)]}</span>}
                         <button type="button" disabled={l.status !== "active" || mediaBusy || catalogueMediaBusy} onClick={()=>setConversion({kind:"flash",listings:[l]})} title={l.status !== "active" ? "Only active listings can be duplicated" : "Create a flash sale from this product"} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-orange-700 px-3 py-2 text-xs font-bold !text-white hover:bg-orange-800 disabled:opacity-50"><Copy className="h-3.5 w-3.5"/> Duplicate to Flash Sale</button>
                         {aliExpressUrl && <a href={aliExpressUrl} target="_blank" rel="noopener noreferrer"
                           className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border-2 border-white bg-[#334155] px-3 py-2 text-xs font-black !text-white hover:bg-[#475569]">
