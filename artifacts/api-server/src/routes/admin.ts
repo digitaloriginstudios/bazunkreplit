@@ -2004,6 +2004,27 @@ router.get("/admin/aliexpress-media-listings", async (req,res) => {
   } catch(error) {logger.warn({error},"AliExpress media catalogue lookup failed");res.status(500).json({error:"Catalogue lookup failed"});}
 });
 
+// Validate supplier media without following redirects to arbitrary hosts.
+async function usableAliMedia(url: string, kind: "image" | "video"): Promise<boolean> {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" || u.username || u.password || u.port || !/(^|\.)(alicdn\.com|aliexpress-media\.com|aliexpress\.com|alibaba\.com|alibabacdn\.com)$/i.test(u.hostname)) return false;
+    const response = await fetch(u, {method:"GET",headers:{Range:"bytes=0-1023"},redirect:"error",signal:AbortSignal.timeout(5000)});
+    const type = response.headers.get("content-type") ?? "";
+    await response.body?.cancel();
+    return response.ok && (kind === "video" ? /^video\/mp4/i.test(type) : /^image\/(jpeg|png|webp|gif|avif)/i.test(type));
+  } catch {return false;}
+}
+async function checkedAliImages(urls:string[]):Promise<string[]> {
+  const unique=[...new Set(urls)].slice(0,30), good:string[]=[];
+  for(let i=0;i<unique.length;i+=5){
+    const batch=unique.slice(i,i+5);
+    const checks=await Promise.all(batch.map(url=>usableAliMedia(url,"image")));
+    good.push(...batch.filter((_,j)=>checks[j]));
+  }
+  return good;
+}
+
 // Media-only refresh: never update prices, inventory or seller details.
 router.post("/admin/aliexpress-sync-media", async (req, res) => {
   const ids = req.body?.listingIds;
@@ -2021,14 +2042,15 @@ router.post("/admin/aliexpress-sync-media", async (req, res) => {
       const sourceId = aliExpressProductId(String(specs.aliexpress_id ?? specs.aliexpress_url ?? ""));
       if (!sourceId) throw new Error("Missing supplier product ID");
       const p = await getDropshipProduct(sourceId, specs.marketplace_region === "us" ? "US" : "GB");
-      const incoming = p.images.map(image => image.url).filter(url => /^https:\/\//i.test(url));
-      if (!incoming.length && !p.videoUrl) throw new Error("Supplier returned no media");
+      const incoming = await checkedAliImages(p.images.map(image => image.url));
+      const videoUrl = p.videoUrl && await usableAliMedia(p.videoUrl,"video") ? p.videoUrl : undefined;
+      if (!incoming.length && !videoUrl) throw new Error("Supplier returned no media");
       const previous = Array.isArray(specs.admin_gallery_images) ? specs.admin_gallery_images : [];
       const images = [...new Set([row.image, ...previous, ...incoming].filter((v): v is string => typeof v === "string" && !!v))].slice(0,30);
-      const next = JSON.stringify({...specs,admin_gallery_images:images, supplier_video_url:p.videoUrl ?? specs.supplier_video_url,supplier_video_poster:p.videoUrl ? p.videoPoster : specs.supplier_video_poster,media_synced_at:new Date().toISOString()});
+      const next = JSON.stringify({...specs,admin_gallery_images:images, supplier_video_url:videoUrl ?? specs.supplier_video_url,supplier_video_poster:videoUrl ? p.videoPoster : specs.supplier_video_poster,media_synced_at:new Date().toISOString()});
       const updated = await db.execute(sql`UPDATE listings SET specifications=${next},updated_at=NOW() WHERE id=${id} AND specifications IS NOT DISTINCT FROM ${row.specifications as string} RETURNING id`);
       if (!updated.rows.length) throw new Error("Listing changed during sync; retry");
-      results.push({id,status:"ok",images:images.length,video:Boolean(p.videoUrl)});
+      results.push({id,status:"ok",images:images.length,video:Boolean(videoUrl)});
     } catch(error) { results.push({id,status:"failed",error:error instanceof Error ? error.message : "Media sync failed"}); }
   }
   res.json({results});
