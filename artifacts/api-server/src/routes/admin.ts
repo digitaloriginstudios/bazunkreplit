@@ -172,6 +172,30 @@ router.post("/admin/supplier-reviews/link",async(req,res)=>{
  SELECT id,'aliexpress',specifications::jsonb->>'aliexpress_id' FROM listings WHERE id IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)}) AND specifications::jsonb->>'aliexpress_id' ~ '^[0-9]{10,20}$'
  ON CONFLICT(listing_id,provider) DO UPDATE SET external_product_id=excluded.external_product_id RETURNING listing_id,external_product_id`);res.json({linked:rows.rows});}catch{res.status(500).json({error:"Unable to link supplier products"});}
 });
+
+async function queueSupplierCatalogue(after:number, staleOnly:boolean){
+ return db.transaction(async tx=>{
+ const page=await tx.execute(sql`SELECT id FROM listings WHERE id>${after} AND specifications::jsonb->>'aliexpress_id' ~ '^[0-9]{10,20}$' ORDER BY id LIMIT 200`);
+ const ids=page.rows.map(row=>Number(row.id));
+ if(!ids.length)return {queued:0,linked:0,next:null};
+ const keys=sql.join(ids.map(id=>sql`${id}`),sql`,`);
+ await tx.execute(sql`INSERT INTO supplier_review_listing_links(listing_id,provider,external_product_id)
+ SELECT id,'aliexpress',specifications::jsonb->>'aliexpress_id' FROM listings WHERE id IN (${keys})
+ ON CONFLICT(listing_id,provider) DO UPDATE SET external_product_id=excluded.external_product_id`);
+ const jobs=await tx.execute(sql`INSERT INTO supplier_review_jobs(provider,external_product_id)
+ SELECT DISTINCT l.provider,l.external_product_id FROM supplier_review_listing_links l
+ LEFT JOIN supplier_review_summaries s ON s.provider=l.provider AND s.external_product_id=l.external_product_id
+ WHERE l.provider='aliexpress' AND l.listing_id IN (${keys}) AND (NOT ${staleOnly} OR s.fetched_at IS NULL OR s.fetched_at < now()-make_interval(days=>COALESCE((SELECT (value#>>'{}')::int FROM supplier_review_settings WHERE key='refresh_days'),7)))
+ ON CONFLICT DO NOTHING RETURNING id`);
+ return {queued:jobs.rows.length,linked:ids.length,next:ids.length===200?ids[ids.length-1]:null};
+ });
+}
+router.post("/admin/supplier-reviews/catalogue",async(req,res)=>{
+ const after=Number(req.body?.after??0);
+ if(!Number.isSafeInteger(after)||after<0){res.status(400).json({error:"Invalid catalogue cursor"});return;}
+ try{res.json(await queueSupplierCatalogue(after,req.body?.staleOnly!==false));}catch{res.status(500).json({error:"Unable to queue catalogue"});}
+});
+
 router.post("/admin/supplier-reviews/queue",async(req,res)=>{
  const ids=req.body?.ids;
  if(!Array.isArray(ids)||!ids.length||ids.length>200||!ids.every(id=>Number.isSafeInteger(id)&&id>0)){res.status(400).json({error:"Select 1–200 listing IDs"});return;}
