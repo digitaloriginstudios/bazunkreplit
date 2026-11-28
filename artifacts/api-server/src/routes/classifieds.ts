@@ -7,6 +7,16 @@ import { requireAdmin } from "../middlewares/adminAuth.js";
 import { authenticatedSellerEmail } from "../lib/authenticatedSeller.js";
 
 const router = Router();
+function classifiedOrder(sort: unknown) {
+  switch(sort) {
+    case "price-asc": return sql`${classifiedAdsTable.price} ASC NULLS LAST`;
+    case "price-desc": return sql`${classifiedAdsTable.price} DESC NULLS LAST`;
+    case "oldest": return sql`${classifiedAdsTable.postedAt} ASC`;
+    case "az": return sql`LOWER(${classifiedAdsTable.title}) ASC`;
+    case "za": return sql`LOWER(${classifiedAdsTable.title}) DESC`;
+    default: return desc(classifiedAdsTable.postedAt);
+  }
+}
 
 router.get("/classifieds", async (req, res) => {
   const { category, subcategory, type, region, limit = "60", offset = "0" } = req.query as Record<string, string>;
@@ -26,7 +36,7 @@ router.get("/classifieds", async (req, res) => {
     .select()
     .from(classifiedAdsTable)
     .where(and(...conditions))
-    .orderBy(desc(classifiedAdsTable.postedAt))
+    .orderBy(classifiedOrder(req.query.sort), classifiedAdsTable.id)
     .limit(parseInt(limit))
     .offset(parseInt(offset));
 
@@ -184,7 +194,7 @@ router.get("/admin/classifieds", requireAdmin, async (req, res) => {
 
   const [rows, [{ count }]] = await Promise.all([
     db.select().from(classifiedAdsTable).where(and(...conditions))
-      .orderBy(desc(classifiedAdsTable.postedAt)).limit(lim).offset(off),
+      .orderBy(classifiedOrder(req.query.sort), classifiedAdsTable.id).limit(lim).offset(off),
     db.select({ count: sql<number>`count(*)::int` }).from(classifiedAdsTable).where(and(...conditions)),
   ]);
 
