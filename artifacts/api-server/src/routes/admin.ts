@@ -285,6 +285,15 @@ router.patch("/admin/supplier-reviews/media/:id",async(req,res)=>{
  try{const rows=await db.execute(sql`UPDATE supplier_review_media SET publication_allowed=false WHERE id=${id}::bigint RETURNING id::text`);if(!rows.rows.length){res.status(404).json({error:"Media not found"});return;}res.json({ok:true});}catch{res.status(500).json({error:"Unable to hide media"});}
 });
 
+
+router.patch("/admin/supplier-reviews/publication-settings",async(req,res)=>{
+ if(typeof req.body?.authorized!=="boolean"){res.status(400).json({error:"Invalid setting"});return;}
+ try{await db.transaction(async tx=>{
+ await tx.execute(sql`INSERT INTO supplier_review_settings(key,value) VALUES('review_publication_authorized',${JSON.stringify(req.body.authorized)}::jsonb) ON CONFLICT(key) DO UPDATE SET value=excluded.value`);
+ if(!req.body.authorized)await tx.execute(sql`UPDATE supplier_reviews SET publication_allowed=false WHERE provider='aliexpress'`);
+ });res.json({ok:true});}catch{res.status(500).json({error:"Unable to save publication settings"});}
+});
+
 router.get("/admin/supplier-reviews/moderation",async(req,res)=>{
  const status=String(req.query.status??"pending");
  if(!["pending","approved","hidden"].includes(status)){res.status(400).json({error:"Invalid status"});return;}
