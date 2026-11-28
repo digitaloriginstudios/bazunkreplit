@@ -295,9 +295,9 @@ export function AdminListingsPage() {
     setAuditJob(id);localStorage.setItem("bazunk-category-audit",id);setAuditHistoryOpen(false);setReviewOpen(true);
   }
   function exportAudit(){
-    const quote=(value:unknown)=>{let v=String(value??"");if(/^[=+@\\-]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"';};
+    const quote=(value:unknown)=>{let v=String(value??"");if(/^[=+@\t\r\n-]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"';};
     const rows=[["Listing ID","Title","Current category","Current subcategory","Current third level","Suggested category","Suggested subcategory","Suggested third level","Confidence","Approved","Source","Supplier category","Evidence"],...reviews.map(x=>[x.id,x.title,x.category,x.subcategory,x.currentThird,x.suggestedCategory,x.suggestedSubcategory,x.suggestedThird,x.confidence,x.approved,x.source,x.sourceCategory,x.evidence?.join("; ")])];
-    const url=URL.createObjectURL(new Blob([rows.map(row=>row.map(quote).join(",")).join("\\r\\n")],{type:"text/csv;charset=utf-8"}));
+    const url=URL.createObjectURL(new Blob([rows.map(row=>row.map(quote).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));
     const link=document.createElement("a");link.href=url;link.download="bazunk-category-audit.csv";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
 
