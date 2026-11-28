@@ -506,7 +506,15 @@ router.get("/listings/:id", async (req, res) => {
         ORDER BY id LIMIT 200
       `)).rows;
     }
-    res.json(normalizeListingMedia({ ...withPromo, aliExpressOptions, publicUrlToken:tokenResult.rows[0]?.public_url_token ?? null, sellerVerified }));
+    let supplierReviewSummary: unknown = null;
+    let supplierReviews: unknown[] = [];
+    try {
+      if(row.status==="active"){
+        supplierReviewSummary=(await db.execute(sql`SELECT s.rating,s.review_count,s.fetched_at FROM supplier_review_listing_links l JOIN supplier_review_summaries s USING(provider,external_product_id) WHERE l.listing_id=${row.id} AND l.provider='aliexpress'`)).rows[0]??null;
+        supplierReviews=(await db.execute(sql`SELECT r.id::text,r.rating,r.review_text,r.reviewer_alias,r.variation_label,r.reviewed_at FROM supplier_review_listing_links l JOIN supplier_reviews r USING(provider,external_product_id) WHERE l.listing_id=${row.id} AND l.provider='aliexpress' AND r.publication_allowed=true AND r.moderation_status='approved' ORDER BY r.reviewed_at DESC NULLS LAST,r.id DESC LIMIT 50`)).rows;
+      }
+    }catch{/* Reviews must not prevent listing display. */}
+    res.json(normalizeListingMedia({ ...withPromo, supplierReviewSummary, supplierReviews, aliExpressOptions, publicUrlToken:tokenResult.rows[0]?.public_url_token ?? null, sellerVerified }));
   } catch (err) {
     console.error("Error fetching listing:", err);
     res.status(500).json({ error: "internal_server_error", message: String(err) });
