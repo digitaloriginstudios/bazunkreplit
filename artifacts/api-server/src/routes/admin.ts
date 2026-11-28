@@ -1,4 +1,4 @@
-import { fetchSupplierReviews } from "../lib/supplierReviewProvider";
+import { fetchSupplierReviews, reviewQuotaRemaining } from "../lib/supplierReviewProvider";
 import { cataloguePrice, catalogueUsdRate } from "../lib/cataloguePriceSort.js";
 import { planFlashVariants } from "../lib/flashSaleVariants.js";
 import { convertListings } from "../lib/listingSaleConversions.js";
@@ -136,6 +136,7 @@ router.use(publicInternationalRouter);
 router.use("/admin", requireAdmin);
 
 async function processSupplierReviewJob(){
+ if(await reviewQuotaRemaining()===0)return {processed:0,status:"daily_limit"};
   await db.execute(sql`UPDATE supplier_review_jobs SET status=CASE WHEN attempts>=3 THEN 'failed' ELSE 'queued' END,last_error='Interrupted job recovered',updated_at=now() WHERE provider='aliexpress' AND status='running' AND updated_at<now()-interval '15 minutes'`);
     const job=(await db.execute(sql`WITH next AS (
       SELECT id FROM supplier_review_jobs WHERE provider='aliexpress' AND status='queued' AND available_at<=now() ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
@@ -215,6 +216,21 @@ setInterval(async()=>{
 router.patch("/admin/supplier-reviews/automation",async(req,res)=>{
  if(typeof req.body?.enabled!=="boolean"){res.status(400).json({error:"Invalid automation setting"});return;}
  try{await db.execute(sql`INSERT INTO supplier_review_settings(key,value) VALUES('enabled',${JSON.stringify(req.body.enabled)}::jsonb) ON CONFLICT(key) DO UPDATE SET value=excluded.value`);res.json({ok:true});}catch{res.status(500).json({error:"Unable to save automation"});}
+});
+
+
+router.get("/admin/supplier-reviews/quota",async(_req,res)=>{
+ try{const remaining=await reviewQuotaRemaining();res.json({limit:100,used:100-remaining,remaining,reset:"00:00 UTC"});}catch{res.status(500).json({error:"Unable to read quota"});}
+});
+router.post("/admin/supplier-reviews/choose-next",async(_req,res)=>{
+ try{
+ const remaining=await reviewQuotaRemaining();
+ if(!remaining){res.json({queued:0,remaining});return;}
+ const result=await db.transaction(async tx=>{
+ await tx.execute(sql`INSERT INTO supplier_review_listing_links(listing_id,provider,external_product_id) SELECT id,'aliexpress',specifications::jsonb->>'aliexpress_id' FROM listings WHERE status='active' AND specifications::jsonb->>'aliexpress_id' ~ '^[0-9]{10,20}$' ON CONFLICT(listing_id,provider) DO UPDATE SET external_product_id=excluded.external_product_id`);
+ return tx.execute(sql`INSERT INTO supplier_review_jobs(provider,external_product_id) SELECT l.provider,l.external_product_id FROM supplier_review_listing_links l JOIN listings p ON p.id=l.listing_id LEFT JOIN supplier_review_summaries s ON s.provider=l.provider AND s.external_product_id=l.external_product_id WHERE l.provider='aliexpress' AND p.status='active' AND NOT EXISTS(SELECT 1 FROM supplier_review_jobs j WHERE j.provider=l.provider AND j.external_product_id=l.external_product_id AND (j.status IN ('queued','running') OR j.updated_at>now()-interval '1 day')) GROUP BY l.provider,l.external_product_id,s.fetched_at ORDER BY EXISTS(SELECT 1 FROM supplier_reviews r WHERE r.provider=l.provider AND r.external_product_id=l.external_product_id),s.fetched_at ASC NULLS FIRST,l.external_product_id LIMIT ${remaining} ON CONFLICT DO NOTHING RETURNING id`);
+ });res.json({queued:result.rows.length,remaining});
+ }catch{res.status(500).json({error:"Unable to choose next products"});}
 });
 
 router.post("/admin/supplier-reviews/catalogue",async(req,res)=>{
