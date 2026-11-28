@@ -1,0 +1,295 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import { build } from "esbuild";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+
+test("Social operations authenticates staff, preserves privacy and bounds its queues", async () => {
+  const api = fileURLToPath(new URL("..", import.meta.url));
+  const directory = await mkdtemp(join(tmpdir(), "bazunk-social-ops-"));
+  const database = new PGlite();
+  const originalFetch = globalThis.fetch;
+  const env = {
+    NODE_ENV: "production",
+    SESSION_SECRET: "social-operations-test-fixture-secret",
+    CLOUDFLARE_STREAM_ACCOUNT_ID: "a".repeat(32),
+    CLOUDFLARE_STREAM_API_TOKEN: "fixture-storage-key",
+    CLOUDFLARE_STREAM_ANALYTICS_TOKEN: "fixture-analytics-key",
+    CLOUDFLARE_STREAM_CUSTOMER_HOST: "customer-fixture.cloudflarestream.com",
+  };
+  const previousEnv = Object.fromEntries(
+    Object.keys(env).map((key) => [key, process.env[key]]),
+  );
+  Object.assign(process.env, env);
+  globalThis.socialOpsFixtureDb = drizzle(database);
+  let server;
+  try {
+    const outfile = join(directory, "fixture.cjs");
+    await build({
+      stdin: {
+        resolveDir: api,
+        contents: `
+        import express from "express";
+        import socialOps from "./src/routes/socialOps.ts";
+        export { socialOpsMigrations } from "./src/lib/socialOpsMigrations.ts";
+        export { createAdminToken } from "./src/middlewares/adminAuth.ts";
+        export const app=express();
+        app.use(express.json(),socialOps);
+      `,
+      },
+      bundle: true,
+      platform: "node",
+      format: "cjs",
+      outfile,
+      plugins: [
+        {
+          name: "social-ops-fixture",
+          setup(builder) {
+            builder.onResolve(
+              { filter: /^@workspace\/db$|\/affiliates\.js$/ },
+              ({ path }) => ({ path, namespace: "fixtures" }),
+            );
+            builder.onLoad(
+              { filter: /.*/, namespace: "fixtures" },
+              ({ path }) => ({
+                contents:
+                  path === "@workspace/db"
+                    ? "export const db=globalThis.socialOpsFixtureDb;"
+                    : "export const ensureAffiliateReviewTables=async()=>{};",
+              }),
+            );
+          },
+        },
+      ],
+    });
+    const { default: fixture } = await import(outfile);
+    await database.exec(`
+      CREATE TABLE users(id text PRIMARY KEY, email text);
+      CREATE TABLE social_profiles(user_id text PRIMARY KEY,username text);
+      CREATE TABLE social_reports(reporter_id text,reported_id text,reason text,created_at timestamptz DEFAULT now());
+      CREATE TABLE social_short_reports(resolved_at timestamptz);
+      CREATE TABLE social_shorts(status text,created_at timestamptz DEFAULT now());
+      CREATE TABLE social_short_events(kind text,created_at timestamptz DEFAULT now());
+      CREATE TABLE social_placements(removed_at timestamptz, starts_at timestamptz, expires_at timestamptz);
+      CREATE TABLE site_settings(key text,value text);
+      CREATE TABLE social_creators(user_id text, clerk_id text);
+      CREATE TABLE orders(id text,buyer_email text,seller_email text,stripe_session_id text,created_at timestamptz,status text);
+      CREATE TABLE bazunk_affiliates(user_id text,code text);
+      CREATE TABLE bazunk_affiliate_ledger(order_id text, code text, status text);
+      CREATE TABLE bazunk_affiliate_attribution(buyer_email text, code text, claimed_at timestamptz, expires_at timestamptz);
+      INSERT INTO users VALUES('owner','creator@example.invalid');
+      INSERT INTO social_profiles VALUES('owner','creator'),('reporter','reporter');
+      INSERT INTO social_reports(reporter_id,reported_id,reason)
+        SELECT 'reporter','owner','spam' FROM generate_series(1,43);
+      INSERT INTO social_creators VALUES('owner','clerk-owner');
+      INSERT INTO bazunk_affiliates VALUES('clerk-owner','creator-code');
+      INSERT INTO orders VALUES('order-1','buyer-a@example.invalid','creator@example.invalid','cs_live_shared',now(),'delivered'),
+        ('order-2','buyer-b@example.invalid','seller@example.invalid','cs_live_shared',now(),'delivered'),
+        ('order-3','buyer-c@example.invalid','seller@example.invalid','cs_live_normal',now(),'delivered'),
+        ('order-4','buyer-c@example.invalid','seller@example.invalid','cs_live_normal',now(),'delivered');
+      INSERT INTO bazunk_affiliate_ledger VALUES('order-1','creator-code','pending'),('order-2','creator-code','pending'),
+        ('order-3','creator-code','pending'),('order-4','creator-code','pending');
+    `);
+    for (let pass = 0; pass < 2; pass++) {
+      for (const [, statement] of fixture.socialOpsMigrations)
+        await globalThis.socialOpsFixtureDb.execute(statement);
+    }
+    await database.exec(`
+      INSERT INTO social_copyright_cases(id,contact,claimant,content_path,work_description,network_key,created_at,resolved_at,outcome)
+      SELECT md5('historical-'||n)::uuid,'archive@example.invalid','Archive','/social?post=42','Historical fixture','archive',
+        now()-interval '10 days',now()-interval '9 days','dismissed' FROM generate_series(1,3000) AS n;
+      SET statement_timeout='3s';
+    `);
+    globalThis.fetch = async (input, init) => {
+      const uri = String(input);
+      if (uri.endsWith("/stream/storage-usage")) {
+        assert.equal(init.headers.Authorization, "Bearer fixture-storage-key");
+        return Response.json({
+          success: true,
+          result: {
+            totalStorageMinutes: 135,
+            totalStorageMinutesLimit: 1000,
+            videoCount: 230,
+          },
+        });
+      }
+      if (uri === "https://api.cloudflare.com/client/v4/graphql") {
+        assert.equal(
+          init.headers.Authorization,
+          "Bearer fixture-analytics-key",
+        );
+        assert.match(
+          JSON.parse(init.body).query,
+          /streamMinutesViewedAdaptiveGroups/,
+        );
+        return Response.json({
+          data: {
+            viewer: {
+              accounts: [
+                {
+                  streamMinutesViewedAdaptiveGroups: [
+                    { sum: { minutesViewed: 84 } },
+                  ],
+                },
+              ],
+            },
+          },
+        });
+      }
+      return originalFetch(input, init);
+    };
+    server = fixture.app.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const root = `http://127.0.0.1:${server.address().port}`;
+    const token = fixture.createAdminToken();
+    async function request(
+      path,
+      status,
+      { method = "GET", body, admin = false } = {},
+    ) {
+      const response = await fetch(root + path, {
+        method,
+        headers: {
+          ...(admin ? { Authorization: `Bearer ${token}` } : {}),
+          ...(body ? { "Content-Type": "application/json" } : {}),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const output = await response.text();
+      assert.equal(response.status, status, `${method} ${path}: ${output}`);
+      return response.headers.get("content-type")?.includes("json")
+        ? JSON.parse(output)
+        : output;
+    }
+
+    const ops = "/admin/social-ops";
+    for (const path of [
+      "",
+      "/profiles",
+      "/copyright",
+      "/commission-signals",
+      "/media",
+    ])
+      await request(ops + path, 401);
+    const complaint = {
+      claimant: "Example Owner",
+      contact: "owner@example.invalid",
+      url: "https://www.bazunk.com/social?post=42",
+      work: "An original drawing published in our catalogue.",
+      confirmed: true,
+    };
+    for (const url of [
+      "https://evil.example/social?post=42",
+      "https://www.bazunk.com/collections/join",
+      "https://www.bazunk.com/social?post=42&post=43",
+    ]) {
+      await request("/legal/social-copyright", 400, {
+        method: "POST",
+        body: { ...complaint, url },
+      });
+    }
+    await request("/legal/social-copyright", 400, {
+      method: "POST",
+      body: { ...complaint, confirmed: false },
+    });
+    const refs = [];
+    for (let i = 0; i < 5; i++) {
+      const receipt = await request("/legal/social-copyright", 201, {
+        method: "POST",
+        body: complaint,
+      });
+      assert.deepEqual(Object.keys(receipt), ["reference"]);
+      refs.push(receipt.reference);
+    }
+    await request("/legal/social-copyright", 429, {
+      method: "POST",
+      body: complaint,
+    });
+    const cases = await request(ops + "/copyright", 200, { admin: true });
+    assert.equal(cases.cases.length, 5);
+    assert.equal(cases.cases[0].contentPath, "/social?post=42");
+    const note = {
+      outcome: "actioned",
+      note: "Removed content and noted the decision.",
+    };
+    await request(ops + `/copyright/${refs[0]}`, 401, {
+      method: "PATCH",
+      body: note,
+    });
+    await request(ops + `/copyright/${refs[0]}`, 204, {
+      method: "PATCH",
+      body: note,
+      admin: true,
+    });
+    await request(ops + `/copyright/${refs[0]}`, 409, {
+      method: "PATCH",
+      body: note,
+      admin: true,
+    });
+    assert.equal(
+      (await request(ops + "/copyright?closed=1", 200, { admin: true }))
+        .cases[0].outcome,
+      "actioned",
+    );
+
+    const overview = await request(ops, 200, { admin: true });
+    assert.equal(overview.counts.profileReports, 43);
+    assert.equal(overview.counts.copyrightCases, 4);
+    assert.equal(
+      overview.flags.find((flag) => flag.key === "social_shorts").enabled,
+      false,
+    );
+    const profiles = await request(ops + "/profiles", 200, { admin: true });
+    assert.equal(profiles.cases.length, 40);
+    assert.equal(
+      (
+        await request(ops + `/profiles?after=${profiles.next}`, 200, {
+          admin: true,
+        })
+      ).cases.length,
+      3,
+    );
+    await request(ops + `/profiles/${profiles.cases[0].id}`, 204, {
+      method: "PATCH",
+      body: { note: "Reviewed profile evidence." },
+      admin: true,
+    });
+
+    const signals = await request(ops + "/commission-signals", 200, {
+      admin: true,
+    });
+    assert.equal(signals.signals.length, 3);
+    const signal = signals.signals.find(
+      (row) => row.signal === "creator_party_to_order",
+    );
+    await request(ops + "/commission-signals/review", 204, {
+      method: "POST",
+      body: { ...signal, note: "Referred to affiliate reviewer." },
+      admin: true,
+    });
+    assert.equal(
+      (await request(ops + "/commission-signals", 200, { admin: true })).signals
+        .length,
+      2,
+    );
+    const usage = await request(ops + "/media", 200, { admin: true });
+    assert.deepEqual(usage.storage, { minutes: 135, limit: 1000, videos: 230 });
+    assert.equal(usage.deliveryMinutes, 84);
+    assert.ok(!JSON.stringify(usage).includes("fixture-"));
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of Object.entries(previousEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    delete globalThis.socialOpsFixtureDb;
+    if (server) await new Promise((resolve) => server.close(resolve));
+    await database.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

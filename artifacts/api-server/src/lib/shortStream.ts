@@ -18,7 +18,7 @@ function settings() {
   return { account, apiToken, host };
 }
 
-async function stream<T>(
+export async function stream<T>(
   path: string,
   method = "GET",
   body?: object | FormData,

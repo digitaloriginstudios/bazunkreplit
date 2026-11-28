@@ -536,6 +536,12 @@ function ShortCard({ video, active }: { video: Short; active: boolean }) {
         >
           {report ? "Cancel report" : "Report video"}
         </button>
+        <Link
+          className={activityButton}
+          href={`/legal/social-copyright?url=${encodeURIComponent(`https://www.bazunk.com/social/shorts?video=${video.id}`)}`}
+        >
+          Report copyright
+        </Link>
       </div>
       {report && (
         <form
