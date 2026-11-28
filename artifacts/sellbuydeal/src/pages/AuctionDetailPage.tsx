@@ -431,7 +431,7 @@ export function AuctionDetailPage() {
           </div>
         </div>
       </main>
-      {auction && <SupplierReviewPanel {...auction}/>}
+      {auction && <SupplierReviewPanel key={auction.id} {...auction} reviewEndpoint={"/api/auctions/"+encodeURIComponent(String(auction.id))+"/supplier-reviews"}/>}
       <Footer />
     </div>
   );
