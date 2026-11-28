@@ -1634,7 +1634,7 @@ async function classifyCategoryBatch(ids:number[],useAI=false){
   const best=ranked[0];
   const ambiguous=ranked.length>1&&ranked[1].score===best?.score;
   const sameParent=proposedCat===l.category&&proposedSub===l.subcategory;
-  const rawGap=[supplier.categoryPath,supplier.category_path,spec.categoryPath,spec.category_path,spec.original_category,spec.product_type].find(v=>typeof v==="string"&&v.trim());
+  const rawGap=[supplier.categoryName,supplier.category_name,spec.sourceCategory,spec.source_category,spec.productType,supplier.categoryPath,supplier.category_path,spec.categoryPath,spec.category_path,spec.original_category,spec.product_type].find(v=>typeof v==="string"&&v.trim());
   const gapCandidate=typeof rawGap==="string"?rawGap.split(/\s*(?:>|\/|\|)\s*/).filter(Boolean).pop()?.trim()||"":"";
   return {gapCandidate,id:l.id,title:l.title,category:l.category,subcategory:l.subcategory,currentThird:String(l.subsubcategory||spec.admin_third_level_slug||""),approved,approvedAt:spec.admin_category_review_approved_at||l.historical_approved_at||null,suggestedCategory:proposedCat,suggestedSubcategory:proposedSub,suggestedThird:approved?String(l.subsubcategory||spec.admin_third_level_slug||""):(!ambiguous&&best?.score>=0.5?best.slug:sameParent?String(l.subsubcategory||spec.admin_third_level_slug||""):""),thirdName:best?.name||"",thirdVisible:best?.visible??false,confidence:!accessory&&!ambiguous&&best?.score>=0.8&&best.matched>=2?"high":!ambiguous&&(cue||best?.score>=0.5)?"medium":"low",source,sourceCategory:sourcePath,evidence:reasons,needsReview:!approved};
  });
@@ -1761,7 +1761,7 @@ router.get("/admin/listings/category-audits/:id/gaps",requireAdmin,async(req,res
  const taxonomy=(await db.execute(sql`SELECT category,subcategory,slug,name,visible FROM third_level_categories`)).rows;
  const groups=new Map<string,{category:string;subcategory:string;name:string;slug:string;action:string;ids:number[]}>();
  const normalize=(v:string)=>v.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
- const singular=(v:string)=>normalize(v).replace(/ies$/,"y").replace(/s$/,"");
+ const singular=(v:string)=>normalize(v).split("-").map(w=>w.replace(/ies$/,"y").replace(/s$/,"")).sort().join("-");
  for(const row of job.results as any[]){
  if(row.approved||row.rejected||!row.suggestedCategory||!row.suggestedSubcategory)continue;
  const category=String(row.suggestedCategory),subcategory=String(row.suggestedSubcategory);
@@ -1783,7 +1783,7 @@ router.post("/admin/listings/category-gaps",requireAdmin,async(req,res)=>{
  const {category,subcategory,subcategoryName,thirdName}=req.body||{};
  const slug=(v:string)=>v.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
  if(typeof category!=="string"||!Object.hasOwn(ADMIN_LISTING_CATEGORIES,category)||typeof subcategory!=="string"||!/^[a-z0-9-]{1,100}$/.test(subcategory)||req.body?.confirm!==true||typeof subcategoryName!=="string"||subcategoryName.length>100||typeof thirdName!=="string"||thirdName.length>100){res.status(400).json({error:"Invalid category expansion"});return;}
- const thirdSlug=slug(thirdName);
+ let thirdSlug=slug(thirdName);
  if(thirdName.trim()&&!thirdSlug){res.status(400).json({error:"Invalid third-level name"});return;}
  try{
  await db.transaction(async tx=>{
@@ -1794,6 +1794,7 @@ router.post("/admin/listings/category-gaps",requireAdmin,async(req,res)=>{
  else await tx.execute(sql`UPDATE category_display_overrides SET visible=true WHERE category_slug=${category} AND subcategory_slug=${subcategory}`);
  const suffix=category+"__"+subcategory;
  await tx.execute(sql`INSERT INTO site_settings(key,value,updated_at) VALUES(${"category_visible_"+suffix},'true',now()),(${"category_display_"+suffix},'active',now()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=now()`);
+ if(thirdSlug){const existing=(await tx.execute(sql`SELECT slug FROM third_level_categories WHERE category=${category} AND subcategory=${subcategory} AND (slug=${thirdSlug} OR lower(trim(name))=lower(trim(${thirdName}))) LIMIT 1`)).rows[0];if(existing)thirdSlug=String(existing.slug);}
  if(thirdSlug)await tx.execute(sql`INSERT INTO third_level_categories(category,subcategory,slug,name,visible,sort_order) VALUES(${category},${subcategory},${thirdSlug},${thirdName.trim()},true,9999) ON CONFLICT(category,subcategory,slug) DO UPDATE SET visible=true`);
  });
  await recordAdminAudit({req,category:"listings",action:"listings.category-gap",targetType:"category",targetId:category+"/"+subcategory+"/"+thirdSlug,summary:"Approved category expansion",after:{category,subcategory,thirdSlug}});
