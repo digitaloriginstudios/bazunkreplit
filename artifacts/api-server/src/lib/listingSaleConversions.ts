@@ -33,7 +33,7 @@ type SourceListing = {
 };
 
 export async function convertListings(settings: ConversionSettings): Promise<ListingResult[]> {
-  if (settings.kind === "auction") await ensureFeeSchema();
+  if (settings.kind === "auction" || settings.variantSelections) await ensureFeeSchema();
   const visible = await categoryVisibility();
   return db.transaction(async tx => {
     // This uses the same row-lock order as saving a checkout snapshot.
@@ -47,11 +47,11 @@ export async function convertListings(settings: ConversionSettings): Promise<Lis
     if (settings.kind === "flash") {
       const copies = await tx.execute(sql`SELECT c.listing_id, 'flash' AS kind, c.sale_id FROM listing_flash_sale_copies c
         JOIN flash_sales sale ON sale.id=c.sale_id
-        WHERE sale.status IN ('active','upcoming') AND sale.ends_at > NOW() AND c.listing_id = ANY(${"{" + settings.ids.join(",") + "}"}::int[])`);
+        WHERE (sale.status IN ('active','upcoming') AND sale.ends_at > NOW() OR sale.status='cancelled') AND c.listing_id = ANY(${"{" + settings.ids.join(",") + "}"}::int[])`);
       for (const copy of copies.rows) converted.set(Number(copy.listing_id), copy);
     }
     // Web and mobile cart sessions can remain payable for up to 24 hours.
-    const recent = settings.kind === "flash" ? [] : (await tx.execute(sql`SELECT DISTINCT unit->>'id' AS id FROM checkout_fee_snapshots s
+    const recent = settings.kind === "flash" && !settings.variantSelections ? [] : (await tx.execute(sql`SELECT DISTINCT unit->>'id' AS id FROM checkout_fee_snapshots s
       CROSS JOIN LATERAL jsonb_array_elements(s.payload->'units') unit
       WHERE s.created_at >= NOW() - INTERVAL '25 hours'
         AND unit->>'id' = ANY(${"{" + settings.ids.join(",") + "}"}::text[])`)).rows;
@@ -97,6 +97,7 @@ export async function convertListings(settings: ConversionSettings): Promise<Lis
         try { variants=planFlashVariants(specs,currency,settings.percentage,settings.variantSelections?.[String(listingId)],1); }
         catch { skip("Selected variations are no longer eligible."); continue; }
         if(!variants.length){skip("No eligible variations.");continue;}
+        if(Number(row.quantity)<variants.length){skip("Insufficient aggregate listing stock.");continue;}
         const table=(await tx.execute(sql`SELECT to_regclass('public.flash_sale_variations') AS name`)).rows[0]?.name;
         if(!table){skip("Variation database migration required.");continue;}
       }
@@ -117,6 +118,14 @@ export async function convertListings(settings: ConversionSettings): Promise<Lis
           VALUES (${saleId},${row.seller_email},${sellerName},${row.title},${row.description},${row.image},${row.category},
             ${cheapest?.originalPrice ?? row.price},${amount},${Math.round((priceMinor-amountMinor)*100/priceMinor)},
             NOW(),${end},${hasVariants ? 'cancelled' : 'active'},'standard',${region},${currency},NOW(),NOW())`);
+        // Transfer inventory under the existing source listing row lock.
+        if(variants.length){
+          const key=Array.isArray(specs.aliexpress_options) && specs.aliexpress_options.length ? "aliexpress_options" : "variants";
+          const selected=new Set(variants.map(v=>v.sku));
+          const options=(specs[key] as Array<Record<string,unknown>>).map(v=>selected.has(String(v.sku).trim()) ? {...v,quantity:Number(v.quantity)-1}:v);
+          const remaining=Number(row.quantity)-variants.length;
+          await tx.execute(sql`UPDATE listings SET specifications=${JSON.stringify({...specs,[key]:options})},quantity=${remaining},updated_at=NOW() WHERE id=${listingId}`);
+        }
         for(const v of variants) await tx.execute(sql`INSERT INTO flash_sale_variations (sale_id,variant_sku,source_listing_id,label,image,original_price,sale_price,currency,allocated_quantity,supplier_sku) VALUES (${saleId},${v.sku},${listingId},${v.label},${v.image},${v.originalPrice},${v.salePrice},${currency},1,${v.supplierSku})`);
       } else {
         const gallery = Array.isArray(specs.admin_gallery_images)
