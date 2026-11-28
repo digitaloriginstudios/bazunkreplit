@@ -43,10 +43,7 @@ function Countdown({ endTime }: { endTime: string }) {
 }
 
 const CATEGORIES = ["All", "Electronics", "Fashion", "Gaming", "Books", "Collectibles", "Home", "Sports", "Digital", "Adult", "Other"];
-const SORT_OPTIONS = [
-  { value: "ending", label: "Ending Soon" },
-  { value: "newest", label: "Newest First" },
-];
+const SORT_OPTIONS = [{"value":"ending","label":"Ending soonest"},{"value":"ending_latest","label":"Ending latest"},{"value":"bids","label":"Most bids"},{"value":"newest","label":"Newest first"},{"value":"oldest","label":"Oldest first"},{"value":"price_asc","label":"Price: low to high"},{"value":"price_desc","label":"Price: high to low"},{"value":"az","label":"Title A–Z"},{"value":"za","label":"Title Z–A"}];
 
 export function AuctionsPage() {
   const [marketRegion] = useMarketplaceRegion();
