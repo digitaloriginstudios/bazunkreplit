@@ -1505,7 +1505,7 @@ router.post("/admin/listings/convert/preview", async (req, res) => {
 });
 
 router.post("/admin/listings/convert", async (req, res) => {
-  const { kind, ids, hours, percentage, increment = 1, copyStockConfirmed } = req.body ?? {};
+  const { kind, ids, hours, percentage, increment = 1, copyStockConfirmed, variantSelections } = req.body ?? {};
   if ((kind !== "flash" && kind !== "auction") ||
       !Array.isArray(ids) || ids.length === 0 || ids.length > 50 || new Set(ids).size !== ids.length ||
       ids.some(id => !Number.isSafeInteger(id) || id < 1 || id > 2147483647) ||
@@ -1516,11 +1516,14 @@ router.post("/admin/listings/convert", async (req, res) => {
     res.status(400).json({ error: "Choose 1–50 listings and enter a valid duration and price setting." });
     return;
   }
+  if (variantSelections !== undefined && (kind !== "flash" || !variantSelections || typeof variantSelections !== "object" || Array.isArray(variantSelections) || Object.entries(variantSelections).some(([id,skus])=>!ids.includes(Number(id)) || !Array.isArray(skus) || skus.length>500 || skus.some(s=>typeof s!=="string" || !s.length || s.length>200) || new Set(skus).size!==skus.length))) {
+    res.status(400).json({error:"Invalid variation selection."});return;
+  }
   if (kind === "flash" && copyStockConfirmed !== true) {
     res.status(400).json({ error: "Confirm you have a separate unit for each flash sale." }); return;
   }
   try {
-    const results = await convertListings({ kind, ids, hours, percentage, increment });
+    const results = await convertListings({ kind, ids, hours, percentage, increment, variantSelections });
     const count = results.filter(result => result.status === "converted").length;
     if (count) await recordAdminAudit({ req, category: "listings", action: kind === "flash" ? "listings.copy-to-flash" : "listings.convert",
       targetType: kind === "flash" ? "flash_sale" : "auction", targetId: "bulk",
