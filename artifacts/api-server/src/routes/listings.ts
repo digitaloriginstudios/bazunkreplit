@@ -1,3 +1,4 @@
+import { cataloguePrice, catalogueUsdRate } from "../lib/cataloguePriceSort.js";
 import { categoryVisibility } from "../lib/listingVisibility.js";
 import { listingShipping as globalListingShipping, shippingCountry as globalShippingCountry, shipsToCountry as globalShipsToCountry } from "../lib/listingShipping.js";
 import { featureEnabled } from "../lib/featureFlags.js";
@@ -232,8 +233,10 @@ router.get("/listings", async (req, res) => {
     }
     const baseFilters = and(...clauses);
     const filters = and(baseFilters, conditionValues.length ? inArray(listingsTable.condition, conditionValues) : undefined);
-    const ordering = collection === "trending" && (!sort || sort === "newest") ? sql`COALESCE(${listingsTable.views},0) + 3 * COALESCE(${listingsTable.watchers},0) DESC` : sort === "price-asc" || sort === "price-lowest" ? sql`${listingsTable.price}::numeric ASC`
-      : sort === "price-desc" ? sql`${listingsTable.price}::numeric DESC`
+    const usdRate = await catalogueUsdRate(sort);
+    const comparablePrice = cataloguePrice(sql`${listingsTable.price}`, sql`${listingsTable.currency}`, usdRate, sql`${listingsTable.priceGbp}`);
+    const ordering = collection === "trending" && (!sort || sort === "newest") ? sql`COALESCE(${listingsTable.views},0) + 3 * COALESCE(${listingsTable.watchers},0) DESC` : sort === "price-asc" || sort === "price-lowest" ? sql`${comparablePrice} ASC NULLS LAST`
+      : sort === "price-desc" ? sql`${comparablePrice} DESC NULLS LAST`
       : sort === "oldest" ? sql`${listingsTable.createdAt} ASC` : sort === "az" ? sql`LOWER(${listingsTable.title}) ASC` : sort === "za" ? sql`LOWER(${listingsTable.title}) DESC` : sort === "views" ? sql`${listingsTable.views} DESC` : desc(listingsTable.createdAt);
 
     // Browse/list views only need card fields. Avoid sending large description, tags,
