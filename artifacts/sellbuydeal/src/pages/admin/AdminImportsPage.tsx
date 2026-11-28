@@ -1592,6 +1592,21 @@ export function AdminImportsPage({ source = "amazon" }: { source?: "amazon" | "e
               {!aliQueued.length && <button disabled={aliBulkImporting} onClick={()=>{setAliActiveUrl(aliQueued.find(u=>aliSelected.has(u))??"");setAliModalOpen(true)}} className="inline-flex items-center gap-2 rounded-xl bg-orange-500 px-5 py-3 text-white font-bold text-sm hover:bg-orange-600"><Plus className="w-4 h-4"/>Import a product</button>}
               {aliDone>0&&<p className="text-sm text-green-700">{aliDone} product(s) imported this session.</p>}
             </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white p-4 sm:p-5 shadow-sm">
+              <div>
+                <h3 className="font-bold text-gray-900">Start a new import session</h3>
+                <p className="text-sm text-gray-600">Clear the current queue and reset import settings. Published listings are not affected.</p>
+              </div>
+              <button type="button" disabled={aliBulkImporting || aliModalOpen}
+                onClick={() => {
+                  if (aliBulkImporting || aliModalOpen) return;
+                  if ((aliUrls.trim() || aliQueued.length > 0) && !window.confirm("Clear the current import session? Unimported product links will be lost.")) return;
+                  window.location.replace("/admin/importers/aliexpress");
+                }}
+                className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50">
+                <RefreshCw className="w-4 h-4" /> Refresh page / New session
+              </button>
+            </div>
             {aliModalOpen&&<ImportModal key={aliActiveUrl} adminCatalogue={aliTaxonomy?.items ?? null} initialUrl={aliActiveUrl} initialMarkup={aliMarkup} initialQuantity={aliQuantity} initialOrigin={aliOrigin} initialDestinations={aliDestinations} initialPostage={aliShipping} onClose={()=>setAliModalOpen(false)} onSuccess={()=>{setAliDone(n=>n+1);setAliSelected(prev=>{const next=new Set(prev);next.delete(aliActiveUrl);return next});setAliQueued(prev=>prev.filter(url=>url!==aliActiveUrl))}} userEmail={aliSeller} userName={users.find(u=>u.email===aliSeller)?.name??""}/>}
           </motion.div>
         )}
