@@ -1576,10 +1576,10 @@ async function classifyCategoryBatch(ids:number[],useAI=false){
   const description=clean(l.description).slice(0,6000);
   const flatten=(v:unknown,depth=0):string=>depth>3||v==null?"":Array.isArray(v)?v.slice(0,30).map(x=>flatten(x,depth+1)).join(" "):typeof v==="object"?Object.entries(v).slice(0,40).map(([k,x])=>clean(k)+" "+flatten(x,depth+1)).join(" "):clean(v).slice(0,500);
   const technical=Object.entries(spec||{}).filter(([k])=>/^(brand|model|type|product.?type|material|features|attributes|item.?specifics|technical.?specifications|specifications|processor|screen.?size|storage|compatible.?model|form.?factor)$/i.test(k)).map(([k,v])=>clean(k)+" "+flatten(v)).join(" ").slice(0,4000);
-  const source=clean(l.supplier_source||spec.source);
+  const source=clean(l.supplier_source||spec.source||spec.supplier_source||spec.import_source);
   const imported=/aliexpress|amazon|ebay|shopify/.test(source);
   const supplier=l.supplier_data||{};
-  const sourcePath=imported?[supplier.categoryPath,supplier.category_name,supplier.categoryName,supplier.category_path,spec.categoryPath,spec.category_path,spec.source_category,spec.sourceCategory,spec.original_category,spec.product_type,spec.browse_nodes].map(v=>flatten(v)).join(" ").slice(0,3000):"";
+  const sourcePath=imported?[supplier.categoryPath,supplier.category_name,supplier.categoryName,supplier.category_path,supplier.categories,supplier.category,supplier.productType,supplier.product_type,spec.categoryPath,spec.category_path,spec.source_category,spec.sourceCategory,spec.original_category,spec.product_type,spec.productType,spec.categories,spec.category_name,spec.categoryName,spec.browse_nodes,spec.breadcrumbs].map(v=>flatten(v)).join(" ").slice(0,3000):"";
   const words=new Set(title.match(/[a-z0-9]+/g)||[]);
   // Conservative product-type cues: only override an existing parent when a clear product signal is present.
   const cues:{re:RegExp;category:string;subcategory:string}[]=[
@@ -1614,7 +1614,8 @@ async function classifyCategoryBatch(ids:number[],useAI=false){
    {re:/\b(dog food|dog collars?|dog leads?)\b/i,category:"pet-supplies",subcategory:"dogs"},
    {re:/\b(cat litter|cat food|cat trees?)\b/i,category:"pet-supplies",subcategory:"cats"}
   ];
-  const evidence=[...cues,...extraCues].filter(c=>ADMIN_LISTING_CATEGORIES[c.category]?.includes(c.subcategory)).map(c=>{
+  const taxonomyCues=Object.entries(ADMIN_LISTING_CATEGORIES).flatMap(([category,subs])=>subs.filter(sub=>!["other-digital","other-adult"].includes(sub)).map(subcategory=>({category,subcategory,re:new RegExp("\\b"+subcategory.replace(/-/g,"[\\s-]+")+"\\b","i")})));
+  const evidence=[...cues,...extraCues,...taxonomyCues].filter(c=>ADMIN_LISTING_CATEGORIES[c.category]?.includes(c.subcategory)).map(c=>{
     const titleHit=c.re.test(title),descHit=c.re.test(description),specHit=c.re.test(technical),sourceHit=c.re.test(sourcePath);
     const accessoryTarget=["phone-cases","screen-protectors","chargers","computer-accessories"].includes(c.subcategory);
     const score=accessory&&!accessoryTarget?0:(titleHit?5:0)+(descHit?1:0)+(specHit?3:0)+(sourceHit?4:0);
@@ -1646,23 +1647,26 @@ router.post("/admin/listings/category-review",async(req,res)=>{
 async function ensureCategoryAuditJobs(){
  await db.execute(sql`CREATE TABLE IF NOT EXISTS category_audit_jobs(id uuid PRIMARY KEY,status text NOT NULL DEFAULT 'queued',listing_ids jsonb NOT NULL,processed integer NOT NULL DEFAULT 0,results jsonb NOT NULL DEFAULT '[]'::jsonb,error text,created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now())`);
 }
+let auditAutomationReady=false;
 async function ensureAuditAutomation(){
+ if(auditAutomationReady)return;
  await db.execute(sql`ALTER TABLE category_audit_jobs ADD COLUMN IF NOT EXISTS use_ai boolean NOT NULL DEFAULT false`);
  await db.execute(sql`ALTER TABLE category_audit_jobs ADD COLUMN IF NOT EXISTS trigger_type text NOT NULL DEFAULT 'manual'`);
  await db.execute(sql`CREATE TABLE IF NOT EXISTS category_audit_settings(id integer PRIMARY KEY CHECK(id=1),auto_import boolean NOT NULL DEFAULT false,schedule_days integer NOT NULL DEFAULT 0,last_import_id integer NOT NULL DEFAULT 0,last_scheduled_at timestamptz NOT NULL DEFAULT now())`);
  await db.execute(sql`INSERT INTO category_audit_settings(id,last_import_id) SELECT 1,COALESCE(max(id),0) FROM listings ON CONFLICT DO NOTHING`);
+ auditAutomationReady=true;
 }
 async function queueAutomaticAudits(){
  await db.transaction(async tx=>{
  const config=(await tx.execute(sql`SELECT * FROM category_audit_settings WHERE id=1 FOR UPDATE`)).rows[0];
  if(!config)return;
  if(config.auto_import){
- const rows=(await tx.execute(sql`SELECT id FROM listings WHERE id>${Number(config.last_import_id)} AND lower(COALESCE(NULLIF(specifications,'')::jsonb->>'source','')) ~ 'aliexpress|amazon|ebay|shopify' ORDER BY id LIMIT 500`)).rows;
+ const rows=(await tx.execute(sql`SELECT id FROM listings WHERE id>${Number(config.last_import_id)} AND (lower(COALESCE(NULLIF(specifications,'')::jsonb->>'source',NULLIF(specifications,'')::jsonb->>'supplier_source',NULLIF(specifications,'')::jsonb->>'import_source','')) ~ 'aliexpress|amazon|ebay|shopify' OR EXISTS (SELECT 1 FROM supplier_imports si WHERE si.listing_id=listings.id AND lower(si.supplier_source) ~ 'aliexpress|amazon|ebay|shopify')) ORDER BY id LIMIT 500`)).rows;
  if(rows.length){await tx.execute(sql`INSERT INTO category_audit_jobs(id,listing_ids,trigger_type) VALUES(${randomUUID()}::uuid,${JSON.stringify(rows.map(x=>Number(x.id)))}::jsonb,'import')`);await tx.execute(sql`UPDATE category_audit_settings SET last_import_id=${Number(rows[rows.length-1].id)} WHERE id=1`);}
  }
  if(Number(config.schedule_days)>0){
  const due=(await tx.execute(sql`SELECT 1 FROM category_audit_settings WHERE id=1 AND last_scheduled_at+schedule_days*interval '1 day'<=now()`)).rows.length;
- if(due){const rows=(await tx.execute(sql`SELECT id FROM listings ORDER BY id`)).rows;for(let i=0;i<rows.length;i+=100000)await tx.execute(sql`INSERT INTO category_audit_jobs(id,listing_ids,trigger_type) VALUES(${randomUUID()}::uuid,${JSON.stringify(rows.slice(i,i+100000).map(x=>Number(x.id)))}::jsonb,'scheduled')`);await tx.execute(sql`UPDATE category_audit_settings SET last_scheduled_at=now() WHERE id=1`);}
+ if(due&&!(await tx.execute(sql`SELECT 1 FROM category_audit_jobs WHERE trigger_type='scheduled' AND status IN ('queued','running','paused') LIMIT 1`)).rows.length){const rows=(await tx.execute(sql`SELECT id FROM listings ORDER BY id`)).rows;for(let i=0;i<rows.length;i+=100000)await tx.execute(sql`INSERT INTO category_audit_jobs(id,listing_ids,trigger_type) VALUES(${randomUUID()}::uuid,${JSON.stringify(rows.slice(i,i+100000).map(x=>Number(x.id)))}::jsonb,'scheduled')`);await tx.execute(sql`UPDATE category_audit_settings SET last_scheduled_at=now() WHERE id=1`);}
  }
  });
 }
