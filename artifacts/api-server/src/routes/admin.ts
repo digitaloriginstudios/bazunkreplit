@@ -1563,10 +1563,11 @@ router.patch("/admin/listings/categories", async (req, res) => {
 });
 
 // Review-first category diagnostics. No classification is applied until an admin confirms it.
-async function classifyCategoryBatch(ids:number[]){
+async function classifyCategoryBatch(ids:number[],useAI=false){
  const rows=await db.execute(sql`SELECT l.id,l.title,l.description,l.category,l.subcategory,l.subsubcategory,l.specifications, a.created_at AS historical_approved_at, supplier.supplier_source,supplier.supplier_data FROM listings l LEFT JOIN LATERAL (SELECT supplier_source,supplier_data FROM supplier_imports WHERE listing_id=l.id ORDER BY id DESC LIMIT 1) supplier ON TRUE LEFT JOIN LATERAL (SELECT created_at FROM admin_audit_log WHERE action='listings.category-review' AND target_id=l.id::text AND after_data->>'category'=l.category AND after_data->>'subcategory'=COALESCE(l.subcategory,'') AND COALESCE(after_data->>'thirdSlug','')=COALESCE(l.subsubcategory, NULLIF(l.specifications,'')::jsonb->>'admin_third_level_slug','') ORDER BY created_at DESC LIMIT 1) a ON TRUE WHERE l.id IN (${sql.join(ids.map((id:number)=>sql`${id}`),sql`,`)})`);
  const tax=await db.execute(sql`SELECT category,subcategory,slug,name,visible FROM third_level_categories`);
  const all=tax.rows as any[];
+ const learned=await db.execute(sql`SELECT lower(regexp_replace(trim(l.title),'\\s+',' ','g')) AS title,l.category,l.subcategory,COALESCE(l.subsubcategory,'') AS third,count(*)::int AS votes FROM listings l WHERE NULLIF(l.specifications,'')::jsonb->>'admin_category_review_approved_at' IS NOT NULL AND lower(regexp_replace(trim(l.title),'\\s+',' ','g')) IN (SELECT lower(regexp_replace(trim(title),'\\s+',' ','g')) FROM listings WHERE id IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)})) GROUP BY 1,2,3,4`);
  const results=(rows.rows as any[]).map(l=>{
   const title=String(l.title||"").toLowerCase();
   let spec:any={};try{spec=typeof l.specifications==="string"?JSON.parse(l.specifications||"{}"):(l.specifications||{});}catch{}
@@ -1622,8 +1623,11 @@ async function classifyCategoryBatch(ids:number[]){
   const top=evidence[0],runner=evidence.find(c=>c.category!==top?.category||c.subcategory!==top?.subcategory);
   const cue=top&&top.score>=4&&(!runner||top.score-runner.score>=2)?top:undefined;
   const reasons=cue?[cue.titleHit?"Title match":"",cue.descHit?"Description match":"",cue.specHit?"Specification match":"",cue.sourceHit?"Supplier category match":""].filter(Boolean):["Insufficient or conflicting evidence"];
-  const proposedCat=approved?l.category:(cue?.category||l.category);
-  const proposedSub=approved?l.subcategory:(cue?.subcategory||l.subcategory);
+  const prior=learned.rows.filter(x=>x.title===title.trim().replace(/\s+/g," "));
+  const lesson=!approved&&prior.length===1&&ADMIN_LISTING_CATEGORIES[String(prior[0].category)]?.includes(String(prior[0].subcategory))?prior[0]:undefined;
+  if(lesson)reasons.push("Previously approved matching product title");
+  const proposedCat=approved?l.category:(lesson?.category||cue?.category||l.category);
+  const proposedSub=approved?l.subcategory:(lesson?.subcategory||cue?.subcategory||l.subcategory);
   const inSub=all.filter(x=>x.category===proposedCat&&x.subcategory===proposedSub&&x.visible);
   const ranked=inSub.map(x=>{const key=String(x.name).toLowerCase().match(/[a-z0-9]+/g)||[];const meaningful=key.filter(k=>k.length>3&&!["with","parts","other","products","main"].includes(k));const titleMentionsAccessories=/\b(accessories|accessory|spare parts?|replacement parts?|attachments?)\b/.test(title);const accessoryMismatch=meaningful.includes("accessories")&&!titleMentionsAccessories;const matched=meaningful.filter(k=>words.has(k)||[...words].some(w=>w.startsWith(k)||k.startsWith(w))).length;return {...x,score:accessoryMismatch?0:meaningful.length?matched/meaningful.length:0,matched:accessoryMismatch?0:matched};}).filter(x=>x.matched>0).sort((a,b)=>b.score-a.score||b.matched-a.matched);
   const best=ranked[0];
@@ -1642,12 +1646,34 @@ router.post("/admin/listings/category-review",async(req,res)=>{
 async function ensureCategoryAuditJobs(){
  await db.execute(sql`CREATE TABLE IF NOT EXISTS category_audit_jobs(id uuid PRIMARY KEY,status text NOT NULL DEFAULT 'queued',listing_ids jsonb NOT NULL,processed integer NOT NULL DEFAULT 0,results jsonb NOT NULL DEFAULT '[]'::jsonb,error text,created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now())`);
 }
+async function ensureAuditAutomation(){
+ await db.execute(sql`ALTER TABLE category_audit_jobs ADD COLUMN IF NOT EXISTS use_ai boolean NOT NULL DEFAULT false`);
+ await db.execute(sql`ALTER TABLE category_audit_jobs ADD COLUMN IF NOT EXISTS trigger_type text NOT NULL DEFAULT 'manual'`);
+ await db.execute(sql`CREATE TABLE IF NOT EXISTS category_audit_settings(id integer PRIMARY KEY CHECK(id=1),auto_import boolean NOT NULL DEFAULT false,schedule_days integer NOT NULL DEFAULT 0,last_import_id integer NOT NULL DEFAULT 0,last_scheduled_at timestamptz NOT NULL DEFAULT now())`);
+ await db.execute(sql`INSERT INTO category_audit_settings(id,last_import_id) SELECT 1,COALESCE(max(id),0) FROM listings ON CONFLICT DO NOTHING`);
+}
+async function queueAutomaticAudits(){
+ await db.transaction(async tx=>{
+ const config=(await tx.execute(sql`SELECT * FROM category_audit_settings WHERE id=1 FOR UPDATE`)).rows[0];
+ if(!config)return;
+ if(config.auto_import){
+ const rows=(await tx.execute(sql`SELECT id FROM listings WHERE id>${Number(config.last_import_id)} AND lower(COALESCE(NULLIF(specifications,'')::jsonb->>'source','')) ~ 'aliexpress|amazon|ebay|shopify' ORDER BY id LIMIT 500`)).rows;
+ if(rows.length){await tx.execute(sql`INSERT INTO category_audit_jobs(id,listing_ids,trigger_type) VALUES(${randomUUID()}::uuid,${JSON.stringify(rows.map(x=>Number(x.id)))}::jsonb,'import')`);await tx.execute(sql`UPDATE category_audit_settings SET last_import_id=${Number(rows[rows.length-1].id)} WHERE id=1`);}
+ }
+ if(Number(config.schedule_days)>0){
+ const due=(await tx.execute(sql`SELECT 1 FROM category_audit_settings WHERE id=1 AND last_scheduled_at+schedule_days*interval '1 day'<=now()`)).rows.length;
+ if(due){const rows=(await tx.execute(sql`SELECT id FROM listings ORDER BY id`)).rows;for(let i=0;i<rows.length;i+=100000)await tx.execute(sql`INSERT INTO category_audit_jobs(id,listing_ids,trigger_type) VALUES(${randomUUID()}::uuid,${JSON.stringify(rows.slice(i,i+100000).map(x=>Number(x.id)))}::jsonb,'scheduled')`);await tx.execute(sql`UPDATE category_audit_settings SET last_scheduled_at=now() WHERE id=1`);}
+ }
+ });
+}
+router.get("/admin/category-audit-settings",requireAdmin,async(req,res)=>{try{await ensureCategoryAuditJobs();await ensureAuditAutomation();const row=(await db.execute(sql`SELECT * FROM category_audit_settings WHERE id=1`)).rows[0];res.json({...row,aiAvailable:!!process.env.OPENAI_API_KEY});}catch{res.status(500).json({error:"Could not load settings"});}});
+router.patch("/admin/category-audit-settings",requireAdmin,async(req,res)=>{const {autoImport,scheduleDays}=req.body||{};if(typeof autoImport!=="boolean"||![0,1,7,30].includes(scheduleDays)){res.status(400).json({error:"Invalid settings"});return;}try{await ensureCategoryAuditJobs();await ensureAuditAutomation();await db.execute(sql`UPDATE category_audit_settings SET auto_import=${autoImport},schedule_days=${scheduleDays},last_import_id=CASE WHEN NOT auto_import AND ${autoImport} THEN (SELECT COALESCE(max(id),0) FROM listings) ELSE last_import_id END,last_scheduled_at=CASE WHEN schedule_days<>${scheduleDays} THEN now() ELSE last_scheduled_at END WHERE id=1`);res.json({updated:true});}catch{res.status(500).json({error:"Could not save settings"});}});
 let categoryAuditRunning=false;
 async function processCategoryAuditJobs(){
  if(categoryAuditRunning)return;
  categoryAuditRunning=true;
  try{
- await ensureCategoryAuditJobs();
+ await ensureCategoryAuditJobs();await ensureAuditAutomation();await queueAutomaticAudits();
  for(let n=0;n<10;n++){
   const worked=await db.transaction(async tx=>{
    const job=(await tx.execute(sql`SELECT * FROM category_audit_jobs WHERE status IN ('queued','running') ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1`)).rows[0];
@@ -1655,7 +1681,7 @@ async function processCategoryAuditJobs(){
    const ids=job.listing_ids as number[], offset=Number(job.processed);
    const batch=ids.slice(offset,offset+50);
    try{
-    const results=batch.length?await classifyCategoryBatch(batch):[];
+    const results=batch.length?await classifyCategoryBatch(batch,job.use_ai===true):[];
     const next=offset+batch.length;
     await tx.execute(sql`UPDATE category_audit_jobs SET processed=${next},results=results || ${JSON.stringify(results)}::jsonb,status=${next>=ids.length?"completed":"running"},updated_at=now() WHERE id=${String(job.id)}::uuid`);
    }catch(err){await tx.execute(sql`UPDATE category_audit_jobs SET status='failed',error=${err instanceof Error?err.message:"Scan failed"},updated_at=now() WHERE id=${String(job.id)}::uuid`);}
@@ -1672,8 +1698,9 @@ router.post("/admin/listings/category-audits",requireAdmin,async(req,res)=>{
  await ensureCategoryAuditJobs();
  const ids=req.body?.ids;
  if(!Array.isArray(ids)||!ids.length||ids.length>100000||!ids.every((x:unknown)=>Number.isSafeInteger(x)&&Number(x)>0)){res.status(400).json({error:"Select 1–100000 listings"});return;}
+ await ensureAuditAutomation();
  const id=randomUUID(),unique=[...new Set<number>(ids)];
- await db.execute(sql`INSERT INTO category_audit_jobs(id,listing_ids) VALUES(${id}::uuid,${JSON.stringify(unique)}::jsonb)`);
+ await db.execute(sql`INSERT INTO category_audit_jobs(id,listing_ids,use_ai) VALUES(${id}::uuid,${JSON.stringify(unique)}::jsonb,${req.body?.useAI===true})`);
  res.json({id,total:unique.length});void processCategoryAuditJobs();
  }catch(err){logger.error({err},"Create category audit failed");res.status(500).json({error:"Could not create audit"});}
 });
