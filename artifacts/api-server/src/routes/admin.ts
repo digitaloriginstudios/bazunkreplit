@@ -1590,13 +1590,17 @@ async function classifyCategoryBatch(ids:number[]){
    {re:/\b(computer monitors?|gaming monitors?|ultrawide monitors?)\b/i,category:"computing",subcategory:"monitors"},
    {re:/\b(earbuds?|headphones?|soundbars?)\b/i,category:"electronics",subcategory:"audio"}
   ];
-  const cue=cues.find(c=>c.re.test(title));
+  const accessory=/\b(case|cover|screen protector|charger|charging cable|replacement|spare|mount|adapter|strap|skin|sleeve|stand|holder|filter|cartridge)\b/i.test(title);
+  const matches=cues.filter(c=>c.re.test(title)&&ADMIN_LISTING_CATEGORIES[c.category]?.includes(c.subcategory));
+  const cue=!accessory&&matches.length===1?matches[0]:undefined;
   const proposedCat=approved?l.category:(cue?.category||l.category);
   const proposedSub=approved?l.subcategory:(cue?.subcategory||l.subcategory);
-  const inSub=all.filter(x=>x.category===proposedCat&&x.subcategory===proposedSub);
+  const inSub=all.filter(x=>x.category===proposedCat&&x.subcategory===proposedSub&&x.visible);
   const ranked=inSub.map(x=>{const key=String(x.name).toLowerCase().match(/[a-z0-9]+/g)||[];const meaningful=key.filter(k=>k.length>3&&!["with","parts","other","products","main"].includes(k));const titleMentionsAccessories=/\b(accessories|accessory|spare parts?|replacement parts?|attachments?)\b/.test(title);const accessoryMismatch=meaningful.includes("accessories")&&!titleMentionsAccessories;const matched=meaningful.filter(k=>words.has(k)||[...words].some(w=>w.startsWith(k)||k.startsWith(w))).length;return {...x,score:accessoryMismatch?0:meaningful.length?matched/meaningful.length:0,matched:accessoryMismatch?0:matched};}).filter(x=>x.matched>0).sort((a,b)=>b.score-a.score||b.matched-a.matched);
   const best=ranked[0];
-  return {id:l.id,title:l.title,category:l.category,subcategory:l.subcategory,currentThird:String(l.subsubcategory||spec.admin_third_level_slug||""),approved,approvedAt:spec.admin_category_review_approved_at||l.historical_approved_at||null,suggestedCategory:proposedCat,suggestedSubcategory:proposedSub,suggestedThird:approved?String(l.subsubcategory||spec.admin_third_level_slug||""):(best?.slug||""),thirdName:best?.name||"",thirdVisible:best?.visible??false,confidence:best?.score>=0.8?"high":best?.score>=0.5?"medium":"low",needsReview:!approved};
+  const ambiguous=ranked.length>1&&ranked[1].score===best?.score;
+  const sameParent=proposedCat===l.category&&proposedSub===l.subcategory;
+  return {id:l.id,title:l.title,category:l.category,subcategory:l.subcategory,currentThird:String(l.subsubcategory||spec.admin_third_level_slug||""),approved,approvedAt:spec.admin_category_review_approved_at||l.historical_approved_at||null,suggestedCategory:proposedCat,suggestedSubcategory:proposedSub,suggestedThird:approved?String(l.subsubcategory||spec.admin_third_level_slug||""):(!ambiguous&&best?.score>=0.5?best.slug:sameParent?String(l.subsubcategory||spec.admin_third_level_slug||""):""),thirdName:best?.name||"",thirdVisible:best?.visible??false,confidence:!accessory&&!ambiguous&&best?.score>=0.8&&best.matched>=2?"high":!ambiguous&&(cue||best?.score>=0.5)?"medium":"low",needsReview:!approved};
  });
 
  return results;
@@ -1654,6 +1658,14 @@ router.patch("/admin/listings/category-audits/:id",requireAdmin,async(req,res)=>
  const action=req.body?.action;
  if(!["pause","resume","cancel"].includes(action)){res.status(400).json({error:"Invalid action"});return;}
  try{await ensureCategoryAuditJobs();const from=action==="resume"?["paused","failed"]:["queued","running","paused"];const status=action==="resume"?"queued":action==="pause"?"paused":"cancelled";const rows=await db.execute(sql`UPDATE category_audit_jobs SET status=${status},error=NULL,updated_at=now() WHERE id=${req.params.id}::uuid AND status IN (${sql.join(from.map(x=>sql`${x}`),sql`,`)}) RETURNING id`);if(!rows.rows.length){res.status(409).json({error:"Audit cannot change state"});return;}res.json({status});}catch{res.status(400).json({error:"Could not update audit"});}
+});
+router.post("/admin/listings/category-audits/:id/reject",requireAdmin,async(req,res)=>{
+ const ids=req.body?.ids;
+ if(!Array.isArray(ids)||!ids.length||ids.length>100000||!ids.every((x:unknown)=>Number.isSafeInteger(x)&&Number(x)>0)){res.status(400).json({error:"Invalid selection"});return;}
+ try{
+ const result=await db.execute(sql`UPDATE category_audit_jobs SET results=(SELECT jsonb_agg(CASE WHEN (item->>'id')::int IN (SELECT value::int FROM jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb)) AND NOT COALESCE((item->>'approved')::boolean,false) THEN item || '{"rejected":true}'::jsonb ELSE item END ORDER BY ord) FROM jsonb_array_elements(results) WITH ORDINALITY AS e(item,ord)),updated_at=now() WHERE id=${req.params.id}::uuid AND status='completed' RETURNING id`);
+ if(!result.rows.length){res.status(409).json({error:"Completed audit required"});return;}res.json({updated:true});
+ }catch(err){logger.error({err},"Audit rejection failed");res.status(400).json({error:"Could not reject suggestions"});}
 });
 router.patch("/admin/listings/:id/category-review",async(req,res)=>{
  const id=Number(req.params.id),{category,subcategory,thirdSlug,enableThird}=req.body||{};
