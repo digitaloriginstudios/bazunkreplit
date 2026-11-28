@@ -1,3 +1,13 @@
+import { db } from "@workspace/db";
+import { sql } from "drizzle-orm";
+export async function reviewQuotaRemaining(){
+ const row=(await db.execute(sql`SELECT requests FROM supplier_review_api_usage WHERE usage_day=(now() AT TIME ZONE 'UTC')::date`)).rows[0];
+ return Math.max(0,100-Number(row?.requests??0));
+}
+async function reserveReviewRequest(){
+ const result=await db.execute(sql`INSERT INTO supplier_review_api_usage(usage_day,requests) VALUES((now() AT TIME ZONE 'UTC')::date,1) ON CONFLICT(usage_day) DO UPDATE SET requests=supplier_review_api_usage.requests+1 WHERE supplier_review_api_usage.requests<100 RETURNING requests`);
+ return result.rows.length>0;
+}
 export async function fetchSupplierReviews(productId:string,limit:number){
  const key=process.env.REVIEWS_API_KEY?.trim();
  if(!key)return null;
@@ -6,6 +16,7 @@ export async function fetchSupplierReviews(productId:string,limit:number){
  for(let page=1;page<=Math.ceil(limit/20);page++){
  const url=new URL("https://api.aliexpress-reviews.com/v1/reviews/"+productId);
  url.search=new URLSearchParams({page:String(page),pageSize:"20",filter:"all"}).toString();
+ if(!await reserveReviewRequest()){if(reviews.length)return reviews;throw Error("Daily review API quota reached");}
  const response=await fetch(url,{headers:{"x-api-key":key},signal:AbortSignal.timeout(15000),redirect:"error"});
  if(!response.ok)throw Error("Review provider HTTP "+response.status);
  const body=await response.json() as any;
