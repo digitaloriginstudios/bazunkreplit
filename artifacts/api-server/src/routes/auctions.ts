@@ -87,7 +87,8 @@ const VALID_STATUSES = ["active", "ended", "cancelled"];
 
 router.get("/auctions", async (req, res) => {
   const { status = "active", category, sort = "ending", limit = "40", offset = "0" } = req.query as Record<string, string>;
-  const orderClause = sort === "newest" ? sql`ORDER BY created_at DESC` : sql`ORDER BY end_time ASC`;
+  const sortOrders: Record<string, ReturnType<typeof sql>> = {price_asc:sql`COALESCE(current_bid,starting_bid) ASC NULLS LAST, id ASC`,price_desc:sql`COALESCE(current_bid,starting_bid) DESC NULLS LAST, id ASC`,newest:sql`created_at DESC,id ASC`,oldest:sql`created_at ASC,id ASC`,az:sql`LOWER(title) ASC,id ASC`,za:sql`LOWER(title) DESC,id ASC`,ending:sql`end_time ASC,id ASC`,ending_latest:sql`end_time DESC,id ASC`,bids:sql`bid_count DESC,id ASC`};
+  const orderClause = sql`ORDER BY ${sortOrders[sort] || sortOrders.ending}`;
   const region = req.query.region;
   if (region !== undefined && region !== "uk" && region !== "us") {
     res.status(400).json({ error: "Invalid marketplace region; use uk or us" });
@@ -313,7 +314,8 @@ router.patch("/auctions/:id/cancel", async (req, res) => {
 });
 
 router.get("/admin/auctions", requireAdmin, async (req, res) => {
-  const rows = await db.execute(sql`SELECT * FROM auctions ORDER BY created_at DESC LIMIT 200`);
+  const sortOrders: Record<string, ReturnType<typeof sql>> = {price_asc:sql`COALESCE(current_bid,starting_bid) ASC NULLS LAST, id ASC`,price_desc:sql`COALESCE(current_bid,starting_bid) DESC NULLS LAST, id ASC`,newest:sql`created_at DESC,id ASC`,oldest:sql`created_at ASC,id ASC`,az:sql`LOWER(title) ASC,id ASC`,za:sql`LOWER(title) DESC,id ASC`,ending:sql`end_time ASC,id ASC`,ending_latest:sql`end_time DESC,id ASC`,bids:sql`bid_count DESC,id ASC`};
+  const rows = await db.execute(sql`SELECT * FROM auctions ORDER BY ${sortOrders[String(req.query.sort)] || sortOrders.newest} LIMIT 200`);
   res.json(rows.rows);
 });
 
