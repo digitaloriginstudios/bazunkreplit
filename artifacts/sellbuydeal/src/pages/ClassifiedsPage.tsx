@@ -39,6 +39,7 @@ const SORT_OPTIONS = [
   { value: "oldest",     label: "Oldest First"         },
   { value: "price-asc",  label: "Price: Low to High"  },
   { value: "price-desc", label: "Price: High to Low"  },
+  { value: "az", label: "Title A–Z" }, { value: "za", label: "Title Z–A" },
 ];
 
 const TYPE_OPTIONS = [
@@ -1040,12 +1041,12 @@ export function ClassifiedsPage() {
   const [selectedAd, setSelectedAd] = useState<ClassifiedAd | null>(null);
 
   useEffect(() => {
-    fetch(`/api/classifieds?region=${marketRegion}`)
+    fetch(`/api/classifieds?region=${marketRegion}&sort=${encodeURIComponent(sortBy)}`)
       .then((r) => r.json())
       .then((rows: Record<string, unknown>[]) => { setAds(rows.map(rowToAd)); })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [marketRegion]);
+  }, [marketRegion, sortBy]);
 
   const categoryCounts = useMemo(() => {
     const map: Record<string, number> = {};
@@ -1069,10 +1070,7 @@ export function ClassifiedsPage() {
         (a.tags ?? []).some((t) => t.includes(q))
       );
     }
-    if (sortBy === "newest")     result.sort((a, b) => b.postedAt.localeCompare(a.postedAt));
-    else if (sortBy === "oldest") result.sort((a, b) => a.postedAt.localeCompare(b.postedAt));
-    else if (sortBy === "price-asc")  result.sort((a, b) => (a.price ?? 0) - (b.price ?? 0));
-    else if (sortBy === "price-desc") result.sort((a, b) => (b.price ?? 0) - (a.price ?? 0));
+    // Preserve server ordering across the catalogue.
     return result;
   }, [ads, activeCategory, activeType, searchQuery, sortBy]);
 
