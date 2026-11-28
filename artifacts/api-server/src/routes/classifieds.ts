@@ -1,3 +1,4 @@
+import { cataloguePrice, catalogueUsdRate } from "../lib/cataloguePriceSort.js";
 import { featureEnabled } from "../lib/featureFlags.js";
 import { validateClassifiedBatch } from "./classifiedImportValidation.mjs";
 import { Router } from "express";
@@ -7,10 +8,11 @@ import { requireAdmin } from "../middlewares/adminAuth.js";
 import { authenticatedSellerEmail } from "../lib/authenticatedSeller.js";
 
 const router = Router();
-function classifiedOrder(sort: unknown) {
+async function classifiedOrder(sort: unknown) {
+  const price = cataloguePrice(sql`${classifiedAdsTable.price}`, sql`currency`, await catalogueUsdRate(sort));
   switch(sort) {
-    case "price-asc": return sql`${classifiedAdsTable.price} ASC NULLS LAST`;
-    case "price-desc": return sql`${classifiedAdsTable.price} DESC NULLS LAST`;
+    case "price-asc": return sql`${price} ASC NULLS LAST`;
+    case "price-desc": return sql`${price} DESC NULLS LAST`;
     case "oldest": return sql`${classifiedAdsTable.postedAt} ASC`;
     case "az": return sql`LOWER(${classifiedAdsTable.title}) ASC`;
     case "za": return sql`LOWER(${classifiedAdsTable.title}) DESC`;
@@ -36,7 +38,7 @@ router.get("/classifieds", async (req, res) => {
     .select()
     .from(classifiedAdsTable)
     .where(and(...conditions))
-    .orderBy(classifiedOrder(req.query.sort), classifiedAdsTable.id)
+    .orderBy(await classifiedOrder(req.query.sort), classifiedAdsTable.id)
     .limit(parseInt(limit))
     .offset(parseInt(offset));
 
@@ -194,7 +196,7 @@ router.get("/admin/classifieds", requireAdmin, async (req, res) => {
 
   const [rows, [{ count }]] = await Promise.all([
     db.select().from(classifiedAdsTable).where(and(...conditions))
-      .orderBy(classifiedOrder(req.query.sort), classifiedAdsTable.id).limit(lim).offset(off),
+      .orderBy(await classifiedOrder(req.query.sort), classifiedAdsTable.id).limit(lim).offset(off),
     db.select({ count: sql<number>`count(*)::int` }).from(classifiedAdsTable).where(and(...conditions)),
   ]);
 
