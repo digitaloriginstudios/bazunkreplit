@@ -36,6 +36,9 @@ export function BulkListingConversion({ kind, listings, onClose, onComplete }: {
     setBusy(true); setError(""); setPreview(null);
     try {
       const response = await authFetch("/api/admin/listings/convert/preview", {method:"POST",body:JSON.stringify({ids:listings.map(item=>Number(item.id)),percentage:Number(percentage)})});
+      if (!(response.headers.get("content-type") || "").includes("application/json")) {
+        throw Error(response.status === 404 ? "Variation service is not deployed yet. Try again after the API deployment." : `Admin API returned an unexpected response (HTTP ${response.status}). Check the API deployment and routing.`);
+      }
       const payload = await response.json();
       if (!response.ok || !Array.isArray(payload.results)) throw Error(payload.error || "Preview failed");
       setPreview(payload.results);
@@ -55,6 +58,9 @@ export function BulkListingConversion({ kind, listings, onClose, onComplete }: {
         body: JSON.stringify({ kind, ids: listings.map(item => Number(item.id)), hours: Number(hours),
           percentage: Number(percentage), increment: Number(increment), copyStockConfirmed: flash && confirmed, ...(flash && preview ? {variantSelections:Object.fromEntries(preview.map(row=>[String(row.listingId),row.variants.filter(v=>selectedVariants[JSON.stringify([row.listingId,v.sku])]).map(v=>v.sku)]))} : {}) }),
       });
+      if (!(response.headers.get("content-type") || "").includes("application/json")) {
+        throw Error(response.status === 404 ? "Variation service is not deployed yet. Try again after the API deployment." : `Admin API returned an unexpected response (HTTP ${response.status}). Check the API deployment and routing.`);
+      }
       const payload = await response.json();
       if (!response.ok || !Array.isArray(payload.results)) throw Error(payload.error || "Could not convert listings.");
       const completed: Result[] = payload.results;
