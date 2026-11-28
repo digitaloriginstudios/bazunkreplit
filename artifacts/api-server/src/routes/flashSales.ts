@@ -74,7 +74,9 @@ router.get("/flash-sales/:id", async (req, res) => {
   const { id } = req.params;
   const result = await db.execute(sql`SELECT * FROM flash_sales WHERE NOT EXISTS (SELECT 1 FROM site_settings cv WHERE cv.value='false' AND cv.key='category_visible_' || COALESCE(category,'')) AND id = ${id}`);
   if (result.rows.length === 0) { res.status(404).json({ error: "Not found" }); return; }
-  res.json(result.rows[0]);
+  const exists=(await db.execute(sql`SELECT to_regclass('public.flash_sale_variations') AS name`)).rows[0]?.name;
+  const variations=exists ? (await db.execute(sql`SELECT variant_sku,label,image,original_price,sale_price,currency,GREATEST(allocated_quantity-sold_quantity,0) AS available_quantity FROM flash_sale_variations WHERE sale_id=${id} ORDER BY label,variant_sku`)).rows : [];
+  res.json({...result.rows[0],variations,variation_checkout_enabled:false});
 });
 
 router.post("/flash-sales", async (req, res) => {
