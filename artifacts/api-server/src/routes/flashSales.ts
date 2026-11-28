@@ -60,6 +60,8 @@ async function syncStatuses() {
 
 router.get("/flash-sales", async (req, res) => {
   const { status = "active", category, sale_type, limit = "40", offset = "0" } = req.query as Record<string, string>;
+  const sortOrders: Record<string, ReturnType<typeof sql>> = {price_asc:sql`sale_price ASC NULLS LAST, id ASC`,price_desc:sql`sale_price DESC NULLS LAST, id ASC`,newest:sql`created_at DESC,id ASC`,oldest:sql`created_at ASC,id ASC`,az:sql`LOWER(title) ASC,id ASC`,za:sql`LOWER(title) DESC,id ASC`,ending:sql`ends_at ASC,id ASC`,ending_latest:sql`ends_at DESC,id ASC`,discount:sql`discount_percent DESC,id ASC`};
+  const order = sortOrders[String(req.query.sort)] || (status==="upcoming"?sql`starts_at ASC,id ASC`:sql`ends_at ASC,id ASC`);
   const lim = parseInt(limit);
   const off = parseInt(offset);
 
@@ -75,21 +77,21 @@ router.get("/flash-sales", async (req, res) => {
   let rows;
   if (status === "upcoming") {
     if (sale_type && sale_type !== "all") {
-      rows = await db.execute(sql`SELECT * FROM flash_sales WHERE ${regionClause} AND NOT EXISTS (SELECT 1 FROM site_settings cv WHERE cv.value='false' AND cv.key='category_visible_' || COALESCE(category,'')) AND status = 'upcoming' AND sale_type = ${sale_type} ORDER BY starts_at ASC LIMIT ${lim} OFFSET ${off}`);
+      rows = await db.execute(sql`SELECT * FROM flash_sales WHERE ${regionClause} AND NOT EXISTS (SELECT 1 FROM site_settings cv WHERE cv.value='false' AND cv.key='category_visible_' || COALESCE(category,'')) AND status = 'upcoming' AND sale_type = ${sale_type} ORDER BY ${order} LIMIT ${lim} OFFSET ${off}`);
     } else if (category && category !== "all") {
-      rows = await db.execute(sql`SELECT * FROM flash_sales WHERE ${regionClause} AND NOT EXISTS (SELECT 1 FROM site_settings cv WHERE cv.value='false' AND cv.key='category_visible_' || COALESCE(category,'')) AND status = 'upcoming' AND category = ${category} ORDER BY starts_at ASC LIMIT ${lim} OFFSET ${off}`);
+      rows = await db.execute(sql`SELECT * FROM flash_sales WHERE ${regionClause} AND NOT EXISTS (SELECT 1 FROM site_settings cv WHERE cv.value='false' AND cv.key='category_visible_' || COALESCE(category,'')) AND status = 'upcoming' AND category = ${category} ORDER BY ${order} LIMIT ${lim} OFFSET ${off}`);
     } else {
-      rows = await db.execute(sql`SELECT * FROM flash_sales WHERE ${regionClause} AND NOT EXISTS (SELECT 1 FROM site_settings cv WHERE cv.value='false' AND cv.key='category_visible_' || COALESCE(category,'')) AND status = 'upcoming' ORDER BY starts_at ASC LIMIT ${lim} OFFSET ${off}`);
+      rows = await db.execute(sql`SELECT * FROM flash_sales WHERE ${regionClause} AND NOT EXISTS (SELECT 1 FROM site_settings cv WHERE cv.value='false' AND cv.key='category_visible_' || COALESCE(category,'')) AND status = 'upcoming' ORDER BY ${order} LIMIT ${lim} OFFSET ${off}`);
     }
   } else {
     if (sale_type && sale_type !== "all" && category && category !== "all") {
-      rows = await db.execute(sql`SELECT * FROM flash_sales WHERE ${regionClause} AND NOT EXISTS (SELECT 1 FROM site_settings cv WHERE cv.value='false' AND cv.key='category_visible_' || COALESCE(category,'')) AND status = ${status} AND sale_type = ${sale_type} AND category = ${category} ORDER BY ends_at ASC LIMIT ${lim} OFFSET ${off}`);
+      rows = await db.execute(sql`SELECT * FROM flash_sales WHERE ${regionClause} AND NOT EXISTS (SELECT 1 FROM site_settings cv WHERE cv.value='false' AND cv.key='category_visible_' || COALESCE(category,'')) AND status = ${status} AND sale_type = ${sale_type} AND category = ${category} ORDER BY ${order} LIMIT ${lim} OFFSET ${off}`);
     } else if (sale_type && sale_type !== "all") {
-      rows = await db.execute(sql`SELECT * FROM flash_sales WHERE ${regionClause} AND NOT EXISTS (SELECT 1 FROM site_settings cv WHERE cv.value='false' AND cv.key='category_visible_' || COALESCE(category,'')) AND status = ${status} AND sale_type = ${sale_type} ORDER BY ends_at ASC LIMIT ${lim} OFFSET ${off}`);
+      rows = await db.execute(sql`SELECT * FROM flash_sales WHERE ${regionClause} AND NOT EXISTS (SELECT 1 FROM site_settings cv WHERE cv.value='false' AND cv.key='category_visible_' || COALESCE(category,'')) AND status = ${status} AND sale_type = ${sale_type} ORDER BY ${order} LIMIT ${lim} OFFSET ${off}`);
     } else if (category && category !== "all") {
-      rows = await db.execute(sql`SELECT * FROM flash_sales WHERE ${regionClause} AND NOT EXISTS (SELECT 1 FROM site_settings cv WHERE cv.value='false' AND cv.key='category_visible_' || COALESCE(category,'')) AND status = ${status} AND category = ${category} ORDER BY ends_at ASC LIMIT ${lim} OFFSET ${off}`);
+      rows = await db.execute(sql`SELECT * FROM flash_sales WHERE ${regionClause} AND NOT EXISTS (SELECT 1 FROM site_settings cv WHERE cv.value='false' AND cv.key='category_visible_' || COALESCE(category,'')) AND status = ${status} AND category = ${category} ORDER BY ${order} LIMIT ${lim} OFFSET ${off}`);
     } else {
-      rows = await db.execute(sql`SELECT * FROM flash_sales WHERE ${regionClause} AND NOT EXISTS (SELECT 1 FROM site_settings cv WHERE cv.value='false' AND cv.key='category_visible_' || COALESCE(category,'')) AND status = ${status} ORDER BY ends_at ASC LIMIT ${lim} OFFSET ${off}`);
+      rows = await db.execute(sql`SELECT * FROM flash_sales WHERE ${regionClause} AND NOT EXISTS (SELECT 1 FROM site_settings cv WHERE cv.value='false' AND cv.key='category_visible_' || COALESCE(category,'')) AND status = ${status} ORDER BY ${order} LIMIT ${lim} OFFSET ${off}`);
     }
   }
   res.json(rows.rows);
@@ -161,9 +163,10 @@ router.patch("/flash-sales/:id/cancel", async (req, res) => {
   res.json({ ok: true });
 });
 
-router.get("/admin/flash-sales", requireAdmin, async (_req, res) => {
+router.get("/admin/flash-sales", requireAdmin, async (req, res) => {
   await syncStatuses();
-  const rows = await db.execute(sql`SELECT * FROM flash_sales ORDER BY created_at DESC LIMIT 200`);
+  const sortOrders: Record<string, ReturnType<typeof sql>> = {price_asc:sql`sale_price ASC NULLS LAST, id ASC`,price_desc:sql`sale_price DESC NULLS LAST, id ASC`,newest:sql`created_at DESC,id ASC`,oldest:sql`created_at ASC,id ASC`,az:sql`LOWER(title) ASC,id ASC`,za:sql`LOWER(title) DESC,id ASC`,ending:sql`ends_at ASC,id ASC`,ending_latest:sql`ends_at DESC,id ASC`,discount:sql`discount_percent DESC,id ASC`};
+  const rows = await db.execute(sql`SELECT * FROM flash_sales ORDER BY ${sortOrders[String(req.query.sort)] || sortOrders.newest} LIMIT 200`);
   res.json(rows.rows);
 });
 
