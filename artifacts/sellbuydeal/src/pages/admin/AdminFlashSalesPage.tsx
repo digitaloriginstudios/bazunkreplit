@@ -21,6 +21,7 @@ export function AdminFlashSalesPage() {
   const { token } = useAdmin();
   const [sales, setSales] = useState<FlashSale[]>([]);
   const [loading, setLoading] = useState(true);
+  const [sort,setSort]=useState("newest");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [updating, setUpdating] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | "active" | "upcoming" | "ended" | "cancelled">("all");
@@ -28,12 +29,12 @@ export function AdminFlashSalesPage() {
   async function load() {
     setLoading(true);
     try {
-      const res = await fetch("/api/admin/flash-sales", { headers: { Authorization: `Bearer ${token}` } });
+      const res = await fetch(`/api/admin/flash-sales?sort=${encodeURIComponent(sort)}`, { headers: { Authorization: `Bearer ${token}` } });
       if (res.ok) setSales(await res.json());
     } finally { setLoading(false); }
   }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [sort, token]);
 
   async function updateStatus(id: string, status: string) {
     setUpdating(id);
@@ -56,6 +57,7 @@ export function AdminFlashSalesPage() {
 
   return (
     <AdminLayout>
+      <div className="mb-4 flex justify-end"><label className="flex items-center gap-2 text-sm font-bold">Sort by <select aria-label="Sort by" value={sort} onChange={e=>setSort(e.target.value)} className="rounded-lg border border-slate-400 !bg-white px-3 py-2 !text-slate-950"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option><option value="az">Title A–Z</option><option value="za">Title Z–A</option><option value="ending">Ending soonest</option><option value="ending_latest">Ending latest</option><option value="discount">Biggest discount</option></select></label></div>
       <div className="p-6 max-w-5xl mx-auto">
         <div className="flex items-center justify-between mb-6">
           <div>
