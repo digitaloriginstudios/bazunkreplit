@@ -77,7 +77,7 @@ function normaliseCondition(raw: unknown): string {
 
 type SpecRow = { key: string; value: string };
 type SupplierOption = { sku: string; label: string; quantity: number; price: number; priceGbp: number | null; image?: string | null };
-type ApiListingExtra = { listingVideo?: { src: string; embedded: boolean; poster?: string }; supplierOptions?: SupplierOption[]; _publicUrlToken?: string | null; _gallery?: string[]; _sellerEmail?: string; _sellerName?: string; _sellerUsername?: string; _publicId?: string | null; _promotions?: string[]; _tags?: string[]; _specifications?: SpecRow[]; subcategory?: string; extra_categories?: string; shipOrigin?: string; shipOriginOther?: string; shipZone?: string; carrier?: string; shippingPrice?: number; handlingCharge?: number; quantity?: number; sku?: string; listingCurrency?: string; isAliExpress?: boolean; aliExpressOptions?: { token: string; label: string; quantity: number | null }[]; dispatchTime?: string; deliveryEstimate?: string };
+type ApiListingExtra = { supplierReviewSummary?: {rating: string | number | null; review_count: number | null}; supplierReviews?: {id:string;rating:number;review_text:string;reviewer_alias:string|null;variation_label:string|null;reviewed_at:string|null}[]; listingVideo?: { src: string; embedded: boolean; poster?: string }; supplierOptions?: SupplierOption[]; _publicUrlToken?: string | null; _gallery?: string[]; _sellerEmail?: string; _sellerName?: string; _sellerUsername?: string; _publicId?: string | null; _promotions?: string[]; _tags?: string[]; _specifications?: SpecRow[]; subcategory?: string; extra_categories?: string; shipOrigin?: string; shipOriginOther?: string; shipZone?: string; carrier?: string; shippingPrice?: number; handlingCharge?: number; quantity?: number; sku?: string; listingCurrency?: string; isAliExpress?: boolean; aliExpressOptions?: { token: string; label: string; quantity: number | null }[]; dispatchTime?: string; deliveryEstimate?: string };
 
 const TAG_COLORS = [
   "bg-[#4A5CE8]/10 text-[#4A5CE8]",
@@ -201,7 +201,7 @@ export function ListingPage() {
       setLoading(true);
       fetch(`${API_BASE}/api/listings/${id}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((data) => { if (data?.id) setApiProduct(mapApiToProduct(data)); setLoading(false); })
+        .then((data) => { if (data?.id) setApiProduct({...mapApiToProduct(data),supplierReviewSummary:data.supplierReviewSummary,supplierReviews:Array.isArray(data.supplierReviews)?data.supplierReviews:[]}); setLoading(false); })
         .catch(() => setLoading(false));
     }
   }, [id, staticProduct]);
@@ -660,6 +660,7 @@ export function ListingPage() {
                     </div>
 
                     {/* Promotional related listings directly beneath the description. */}
+                    {apiProduct && (apiProduct.supplierReviewSummary?.rating != null || !!apiProduct.supplierReviews?.length) && <section className="rounded-xl border bg-white p-4 my-4 text-gray-900"><h2 className="text-lg font-bold">Customer reviews</h2><p className="text-sm text-gray-600">External customer feedback · not verified Bazunk purchases</p>{apiProduct.supplierReviewSummary?.rating!=null&&<p className="my-2 font-bold text-lg">★ {Number(apiProduct.supplierReviewSummary.rating).toFixed(1)} / 5 {apiProduct.supplierReviewSummary.review_count!=null&&<span className="text-sm font-normal">({apiProduct.supplierReviewSummary.review_count} supplier ratings)</span>}</p>}{apiProduct.supplierReviews?.map(review=><article key={review.id} className="border-t py-3"><p className="font-semibold">{"★".repeat(Math.max(0,Math.min(5,Number(review.rating))))} · Customer</p>{review.reviewed_at&&<p className="text-xs text-gray-600">{new Date(review.reviewed_at).toLocaleDateString("en-GB")}</p>}{review.variation_label&&<p className="text-sm">{review.variation_label}</p>}<p className="whitespace-pre-wrap">{review.review_text}</p></article>)}{!apiProduct.supplierReviews?.length&&<p className="text-sm">Individual reviews are not available yet.</p>}</section>}
                     <RelatedListingsBox category={product.category} excludeId={product.id} />
 
                     {/* Specifications */}
