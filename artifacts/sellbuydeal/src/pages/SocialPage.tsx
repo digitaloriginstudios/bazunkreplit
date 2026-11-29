@@ -250,6 +250,7 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
             <p className="my-3">Find an account to block it, or manage your blocked accounts.</p>
             <SocialPeople hasProfile={hasProfile} onRelationshipChange={() => setRelationshipVersion((version) => version + 1)} />
           </details>
+          <SocialTranslationSettings />
           <details className="social-card social-profile-card">
             <summary className="cursor-pointer text-xl font-bold">Activity and personal data</summary>
             <SocialActivityHistory />
@@ -380,4 +381,47 @@ function SocialActivityHistory() {
       {activity.comments.map(c => <div key={c.id} className="rounded border p-2 break-words"><p>{c.body}</p><Link href={`/social?post=${c.postId}`}>View post</Link></div>)}
     </div>}
   </div>;
+}
+
+function SocialTranslationSettings() {
+  const { getToken } = useAuth();
+  const [language, setLanguage] = useState("off");
+  const [status, setStatus] = useState("");
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const token = await getToken();
+        if (!token) throw new Error("Sign in again.");
+        const response = await fetch(socialApiUrl("account/translation"), {headers:{Authorization:`Bearer ${token}`}});
+        if (!response.ok) throw new Error("Unable to load translation preference.");
+        const data = await response.json();
+        if (active) {setLanguage(data.language);setReady(true);}
+      } catch (e) {if(active) setStatus(e instanceof Error ? e.message : "Unable to load preference.");}
+    })();
+    return () => {active = false;};
+  }, [getToken]);
+  return <details className="social-card social-profile-card">
+    <summary className="cursor-pointer text-xl font-bold">Language and translation</summary>
+    <form className="mt-3 space-y-3" onSubmit={async e => {
+      e.preventDefault();setStatus("Saving…");
+      try {
+        const token = await getToken();
+        if (!token) throw new Error("Sign in again.");
+        const response = await fetch(socialApiUrl("account/translation"), {method:"PATCH",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify({language})});
+        if (!response.ok) throw new Error("Unable to save preference.");
+        setStatus("Language preference saved.");
+      } catch(e) {setStatus(e instanceof Error ? e.message : "Unable to save preference.");}
+    }}>
+      <label className="block">Preferred translation language
+        <select className="block w-full rounded border bg-background p-2" value={language} disabled={!ready} onChange={e=>setLanguage(e.target.value)}>
+          {Object.entries({off:"Disabled",en:"English",es:"Spanish",fr:"French",de:"German",it:"Italian",pt:"Portuguese",pl:"Polish",ar:"Arabic",zh:"Chinese",ja:"Japanese",ko:"Korean",uk:"Ukrainian"}).map(([code,name])=><option key={code} value={code}>{name}</option>)}
+        </select>
+      </label>
+      <button className="social-button social-primary" disabled={!ready}>Save language</button>
+      <p role="status">{status}</p>
+      <p className="text-sm">Automatic content translation is not yet available.</p>
+    </form>
+  </details>;
 }
