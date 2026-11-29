@@ -383,7 +383,7 @@ export function Navbar({ watchlistCount, social = false }: { watchlistCount?: nu
                       <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500" />
                     </span>
                   )}
-                  {href === "/" ? <Home className="bz-nav-link-icon text-white"/> : href === "/browse" ? <ShoppingCart className="bz-nav-link-icon text-sky-300"/> : href === "/auctions" ? <Gavel className="bz-nav-link-icon text-orange-400"/> : href === "/flash-sales" ? <Zap className="bz-nav-link-icon text-yellow-300"/> : href === "/live" ? <Radio className="bz-nav-link-icon text-pink-400"/> : href === "/deals" ? <Tag className="bz-nav-link-icon text-rose-400"/> : href === "/eco" ? <Leaf className="bz-nav-link-icon text-green-400"/> : null}
+                  {href === "/" ? <Home className="bz-nav-link-icon text-white"/> : href === "/browse" ? <ShoppingCart className="bz-nav-link-icon text-sky-300"/> : href === "/auctions" ? <Gavel className="bz-nav-link-icon text-orange-400"/> : href === "/flash-sales" ? <Zap className="bz-nav-link-icon text-yellow-300"/> : href === "/live" ? <Radio className="bz-nav-link-icon text-pink-400"/> : href === "/deals" ? <Tag className="bz-nav-link-icon text-rose-400"/> : href === "/eco" ? <Leaf className="bz-nav-link-icon text-green-400"/> : href === "/social" ? <MessageSquare className="bz-nav-link-icon text-violet-300" aria-hidden="true" /> : null}
                   {label}
                 </Link>
               );
@@ -571,7 +571,7 @@ export function Navbar({ watchlistCount, social = false }: { watchlistCount?: nu
 
             {!social && visibleHref("/social") && (
               <Link href="/social" className="inline-flex min-h-10 shrink-0 items-center rounded-lg px-2 text-sm font-bold text-white hover:bg-white/10 xl:hidden">
-                Social
+                <MessageSquare size={16} className="mr-1 text-violet-300" aria-hidden="true" /> Social
               </Link>
             )}
             {/* Mobile hamburger */}
