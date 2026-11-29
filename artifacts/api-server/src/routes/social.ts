@@ -274,4 +274,21 @@ router.all(
   },
 );
 
+
+router.get("/social/account/export", async (req, res) => {
+  const userId = await profileOwner(req, res);
+  if (!userId) return;
+  const [profile, posts, comments, likes, saves, follows, blocks] = await Promise.all([
+    db.execute(sql`SELECT username, display_name, bio, default_feed, default_shorts FROM social_profiles WHERE user_id = ${userId}`),
+    db.execute(sql`SELECT id::text, body, created_at, listing_id FROM social_posts WHERE author_id = ${userId} ORDER BY id DESC`),
+    db.execute(sql`SELECT id::text, post_id::text, body FROM social_post_comments WHERE author_id = ${userId}`),
+    db.execute(sql`SELECT post_id::text FROM social_post_likes WHERE user_id = ${userId}`),
+    db.execute(sql`SELECT post_id::text FROM social_post_saves WHERE user_id = ${userId}`),
+    db.execute(sql`SELECT p.username FROM social_follows f JOIN social_profiles p ON p.user_id = f.followed_id WHERE f.follower_id = ${userId}`),
+    db.execute(sql`SELECT p.username FROM social_blocks b JOIN social_profiles p ON p.user_id = b.blocked_id WHERE b.blocker_id = ${userId}`)
+  ]);
+  res.setHeader("Content-Disposition", 'attachment; filename="bazunk-social-data.json"');
+  res.json({ exportedAt: new Date().toISOString(), profile: profile.rows[0] ?? null, posts: posts.rows, comments: comments.rows, likes: likes.rows, saves: saves.rows, following: follows.rows, blocks: blocks.rows });
+});
+
 export default router;
