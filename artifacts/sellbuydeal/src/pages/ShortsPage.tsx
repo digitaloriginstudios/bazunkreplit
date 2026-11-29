@@ -513,7 +513,8 @@ function MyVideos({ revision }: { revision: number }) {
   );
 }
 
-function ShortCard({ video, active }: { video: Short; active: boolean }) {
+type VideoPreferences = {videoAutoplay?: boolean;videoMuted?: boolean;videoLoop?: boolean;videoDataSaver?: boolean};
+function ShortCard({ video, active, preferences }: { video: Short; active: boolean; preferences: VideoPreferences }) {
   const request = useSocialActivity();
   const [media, setMedia] = useState<ShortPlayback | null>(null);
   const [busy, setBusy] = useState(false);
@@ -573,6 +574,7 @@ function ShortCard({ video, active }: { video: Short; active: boolean }) {
           <ShortPlayer
             key={media.manifest}
             media={media}
+            preferences={preferences}
             title={`Short by ${video.displayName}`}
             onPlay={() => { track("open"); track("play"); }}
             onEnded={() => track("complete")}
@@ -679,6 +681,8 @@ function ShortFeed({ kind, focus }: { kind?: Kind; focus?: string }) {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const deck = useRef<HTMLDivElement>(null);
+  const [preferences,setPreferences]=useState<VideoPreferences>({});
+  useEffect(()=>{const controller=new AbortController();void request<VideoPreferences>("account/settings",{signal:controller.signal}).then(data=>{if(!controller.signal.aborted)setPreferences(data);}).catch(()=>{});return ()=>controller.abort();},[request]);
   const load = useCallback(
     async (page = 0, signal?: AbortSignal) => {
       setBusy(true);
@@ -795,6 +799,7 @@ function ShortFeed({ kind, focus }: { kind?: Kind; focus?: string }) {
                 key={video.id}
                 video={video}
                 active={active === video.id}
+                preferences={preferences}
               />
             ))}
           </div>
