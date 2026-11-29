@@ -140,7 +140,7 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
           defaultMode={profile.defaultFeed}
         />
       )}
-      {(!ready || !hasProfile || !!section) && <details name="bazunk-social-settings" open id="social-profile" className="social-card social-profile-card">
+      {(!ready || !hasProfile || !!section) && <details name="bazunk-social-settings" id="social-profile" className="social-card social-profile-card">
         <summary className="flex cursor-pointer list-none items-center gap-3 text-lg font-bold [&::-webkit-details-marker]:hidden"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-blue-100 text-blue-700"><UserRound size={21} aria-hidden="true" /></span><span className="flex-1">{hasProfile ? "Profile and identity" : "Set up your Social profile"}</span><ChevronDown size={18} aria-hidden="true" className="text-muted-foreground" /></summary>
         {ready && !hasProfile && <p>Choose the username and display name other members will see on your posts and videos.</p>}
         <div className="mt-4">
