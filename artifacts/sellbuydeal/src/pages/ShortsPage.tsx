@@ -1,5 +1,5 @@
 import "@/components/social-storefront.css";
-import { CloudUpload } from "lucide-react";
+import { CloudUpload, Clapperboard, ShoppingBag, ChevronUp, ChevronDown, Flag, Settings } from "lucide-react";
 import { SocialNavigation } from "@/components/SocialNavigation";
 import { useAuth } from "@clerk/react";
 import {
@@ -591,7 +591,7 @@ function ShortCard({ video, active, preferences }: { video: Short; active: boole
         {video.products.some((product) => product?.available) && (
           <details className="absolute right-2 top-2 z-10 max-w-[85%] rounded-lg bg-black/90 p-2 text-white">
             <summary className="cursor-pointer px-2 py-1 text-sm font-semibold">
-              Shop products
+              <ShoppingBag size={16} className="mr-1 inline text-orange-400" aria-hidden="true" />Shop products
             </summary>
             <div className="mt-2 flex max-h-36 flex-col gap-1 overflow-auto">
               {video.products.flatMap((product) =>
@@ -623,7 +623,7 @@ function ShortCard({ video, active, preferences }: { video: Short; active: boole
           aria-expanded={report}
           onClick={() => setReport(!report)}
         >
-          {report ? "Cancel report" : "Report video"}
+          <Flag size={16} className="mr-1 inline text-orange-600" aria-hidden="true" />{report ? "Cancel report" : "Report video"}
         </button>
         <Link
           className={activityButton}
@@ -768,14 +768,14 @@ function ShortFeed({ kind, focus }: { kind?: Kind; focus?: string }) {
               disabled={index < 1}
               onClick={() => step(-1)}
             >
-              Previous video
+              <ChevronUp size={17} className="mr-1 inline text-blue-600" aria-hidden="true" />Previous video
             </button>
             <button
               className={activityButton}
               disabled={index >= videos.length - 1}
               onClick={() => step(1)}
             >
-              Next video
+              <ChevronDown size={17} className="mr-1 inline text-blue-600" aria-hidden="true" />Next video
             </button>
           </div>
           <div
@@ -849,8 +849,8 @@ function ShortsContent() {
   return (
     <>
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-3xl font-black">Bazunk Shorts</h1>
-        <Link className={activityButton} href="/social?settings=videos">Video settings</Link>
+        <h1 className="text-3xl font-black"><Clapperboard className="mr-2 inline text-orange-600" aria-hidden="true" />Bazunk Shorts</h1>
+        <Link className={activityButton} href="/social?settings=videos"><Settings size={17} className="mr-1 inline text-blue-600" aria-hidden="true" />Video settings</Link>
         <button
           className={activityButton}
           type="button"
