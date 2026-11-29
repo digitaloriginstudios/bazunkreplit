@@ -26,7 +26,8 @@ router.get("/social/profile", async (req, res) => {
   const userId = await profileOwner(req, res);
   if (!userId) return;
   const { rows } = await db.execute(sql`
-    SELECT username, display_name AS "displayName", bio
+    SELECT username, display_name AS "displayName", bio, default_feed AS "defaultFeed",
+      default_shorts AS "defaultShorts"
     FROM social_profiles WHERE user_id = ${userId}
   `);
   res.json({ profile: rows[0] ?? null });
@@ -67,7 +68,8 @@ router.put("/social/profile", async (req, res) => {
       VALUES (${userId}, ${username}, ${displayName}, ${bio})
       ON CONFLICT (user_id) DO UPDATE SET
         username = excluded.username, display_name = excluded.display_name, bio = excluded.bio
-      RETURNING username, display_name AS "displayName", bio
+      RETURNING username, display_name AS "displayName", bio,
+        default_feed AS "defaultFeed", default_shorts AS "defaultShorts"
     `);
     res.json({ profile: rows[0] });
   } catch (error) {
@@ -84,6 +86,26 @@ router.put("/social/profile", async (req, res) => {
     }
     throw error;
   }
+});
+
+router.patch("/social/profile/preferences", async (req, res) => {
+  const userId = await profileOwner(req, res);
+  if (!userId) return;
+  const { defaultFeed, defaultShorts } = req.body ?? {};
+  if ((defaultFeed === undefined && defaultShorts === undefined) ||
+      (defaultFeed !== undefined && !["latest", "following", "saved"].includes(defaultFeed)) ||
+      (defaultShorts !== undefined && !["shorts", "unboxings"].includes(defaultShorts))) {
+    return void res.status(400).json({ error: "Choose an available Social preference." });
+  }
+  const { rows } = await db.execute(sql`
+    UPDATE social_profiles SET default_feed = coalesce(${defaultFeed ?? null}, default_feed),
+      default_shorts = coalesce(${defaultShorts ?? null}, default_shorts)
+    WHERE user_id = ${userId}
+    RETURNING username, display_name AS "displayName", bio, default_feed AS "defaultFeed",
+      default_shorts AS "defaultShorts"
+  `);
+  if (!rows[0]) return void res.status(403).json({ error: "Set up your Social profile first." });
+  res.json({ profile: rows[0] });
 });
 
 function sellerAccount(email: string) {

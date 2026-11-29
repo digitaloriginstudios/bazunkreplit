@@ -351,9 +351,11 @@ function SocialPost({
 export function SocialFeed({
   hasProfile,
   relationshipVersion,
+  defaultMode = "latest",
 }: {
   hasProfile: boolean;
   relationshipVersion: number;
+  defaultMode?: Mode;
 }) {
   const request = useSocialRequest();
   const { user } = useUser();
@@ -384,7 +386,7 @@ export function SocialFeed({
   const sharing = useFeature("social_sharing");
   const search = useSearch();
   const postId = new URLSearchParams(search).get("post");
-  const [mode, setMode] = useState<Mode>("latest");
+  const [mode, setMode] = useState<Mode>(defaultMode);
   const activeMode =
     (mode === "following" && !following) || (mode === "saved" && !saves)
       ? "latest"
