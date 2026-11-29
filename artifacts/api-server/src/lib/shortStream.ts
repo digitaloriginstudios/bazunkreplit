@@ -4,18 +4,34 @@ const uidPattern = /^[a-f0-9]{32}$/;
 export const shortSeconds = 90;
 export const uploadMinutes = 30;
 
-function settings() {
-  const account = process.env.CLOUDFLARE_STREAM_ACCOUNT_ID ?? "";
-  const apiToken = process.env.CLOUDFLARE_STREAM_API_TOKEN;
-  const host = process.env.CLOUDFLARE_STREAM_CUSTOMER_HOST ?? "";
-  if (
-    !uidPattern.test(account) ||
-    !apiToken ||
-    !/^customer-[a-z0-9]+\.cloudflarestream\.com$/.test(host)
-  ) {
-    throw new Error("Shorts video provider is unavailable.");
+function streamConfiguration() {
+  return {
+    account: (process.env.CLOUDFLARE_STREAM_ACCOUNT_ID ?? "").trim(),
+    apiToken: (process.env.CLOUDFLARE_STREAM_API_TOKEN ?? "").trim(),
+    host: (process.env.CLOUDFLARE_STREAM_CUSTOMER_HOST ?? "")
+      .trim().toLowerCase().replace(/^https:\/\//, "").replace(/\/$/, ""),
+  };
+}
+
+export function shortStreamConfigIssues(config = streamConfiguration()) {
+  const issues: string[] = [];
+  if (!uidPattern.test(config.account)) issues.push("CLOUDFLARE_STREAM_ACCOUNT_ID");
+  if (!config.apiToken) issues.push("CLOUDFLARE_STREAM_API_TOKEN");
+  if (!/^customer-[a-z0-9]+\.cloudflarestream\.com$/.test(config.host))
+    issues.push("CLOUDFLARE_STREAM_CUSTOMER_HOST");
+  return issues;
+}
+
+export class ShortStreamError extends Error {
+  constructor(readonly reason: string, readonly status?: number, readonly providerCodes: number[] = []) {
+    super("Shorts video provider is unavailable.");
   }
-  return { account, apiToken, host };
+}
+
+function settings() {
+  const config = streamConfiguration();
+  if (shortStreamConfigIssues(config).length) throw new ShortStreamError("configuration");
+  return config;
 }
 
 export async function stream<T>(
@@ -39,9 +55,17 @@ export async function stream<T>(
   );
   if (method === "DELETE" && response.status === 404) return undefined as T;
   if (response.status === 204 && response.ok) return undefined as T;
-  const payload = (await response.json()) as { success: boolean; result: T };
-  if (!response.ok || !payload.success)
-    throw new Error("Video provider request failed.");
+  const payload = await response.json().catch(() => null) as {
+    success?: boolean;
+    result: T;
+    errors?: { code?: number }[];
+  } | null;
+  if (!response.ok || !payload?.success) {
+    const codes = Array.isArray(payload?.errors)
+      ? payload.errors.flatMap((error) => Number.isInteger(error?.code) ? [error.code!] : [])
+      : [];
+    throw new ShortStreamError("provider_response", response.status, codes);
+  }
   return payload.result;
 }
 
@@ -60,10 +84,10 @@ export async function createShortUpload() {
       requireSignedURLs: true,
     },
   );
-  const upload = new URL(result.uploadURL);
-  videoPath(result.uid);
-  if (upload.origin !== "https://upload.videodelivery.net")
-    throw new Error("Invalid provider upload URL.");
+  if (!result || !uidPattern.test(result.uid) ||
+    typeof result.uploadURL !== "string" ||
+    !result.uploadURL.startsWith("https://upload.videodelivery.net/"))
+    throw new ShortStreamError("invalid_upload_response");
   return result;
 }
 

@@ -1,4 +1,4 @@
-import { stream } from "./shortStream.js";
+import { shortStreamConfigIssues, stream } from "./shortStream.js";
 
 type Storage = {
   totalStorageMinutes?: number;
@@ -41,18 +41,14 @@ async function fetchUsage(): Promise<Usage> {
   )
     .toISOString()
     .slice(0, 10);
-  const account = process.env.CLOUDFLARE_STREAM_ACCOUNT_ID ?? "";
-  const storageConfigured =
-    /^[a-f0-9]{32}$/.test(account) &&
-    Boolean(process.env.CLOUDFLARE_STREAM_API_TOKEN);
-  const configured =
-    storageConfigured &&
-    /^customer-[a-z0-9]+\.cloudflarestream\.com$/.test(
-      process.env.CLOUDFLARE_STREAM_CUSTOMER_HOST ?? "",
-    );
+  const account = (process.env.CLOUDFLARE_STREAM_ACCOUNT_ID ?? "").trim();
+  const issues = shortStreamConfigIssues();
+  const configured = issues.length === 0;
+  const storageConfigured = !issues.includes("CLOUDFLARE_STREAM_ACCOUNT_ID") &&
+    !issues.includes("CLOUDFLARE_STREAM_API_TOKEN");
   const token =
-    process.env.CLOUDFLARE_STREAM_ANALYTICS_TOKEN ||
-    process.env.CLOUDFLARE_STREAM_API_TOKEN;
+    process.env.CLOUDFLARE_STREAM_ANALYTICS_TOKEN?.trim() ||
+    process.env.CLOUDFLARE_STREAM_API_TOKEN?.trim();
   const analyticsConfigured = /^[a-f0-9]{32}$/.test(account) && Boolean(token);
   const checks = await Promise.allSettled([
     storageConfigured ? stream<Storage>("/storage-usage") : null,
