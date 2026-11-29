@@ -32,6 +32,7 @@ function supplierVideoUrl(value: unknown): string | undefined {
   try { const u = new URL(value.startsWith("//") ? "https:"+value : value);
     if (u.protocol === "https:" && !u.username && !u.password && !u.port && /(^|\.)(alicdn\.com|aliexpress-media\.com|aliexpress\.com)$/i.test(u.hostname) && /\.mp4$/i.test(u.pathname)) return u.href;
   } catch {}
+  return undefined;
 }
 
 function normalize(p: any): Product {
