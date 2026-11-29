@@ -179,6 +179,7 @@ router.get("/notifications",async(req,res)=>{
           JOIN users actor ON actor.id = f.follower_id
           JOIN users recipient ON recipient.id = f.followed_id
           WHERE recipient.id = ${recipient}
+            AND NOT EXISTS (SELECT 1 FROM social_profiles sp WHERE sp.user_id=recipient.id AND sp.account_settings->>'notifyFollows'='false')
             AND NOT actor.banned AND NOT recipient.banned
           ORDER BY f.created_at DESC LIMIT 35
         `);
@@ -200,6 +201,7 @@ router.get("/notifications",async(req,res)=>{
           JOIN social_profiles profile ON profile.user_id = c.author_id
           JOIN users actor ON actor.id = c.author_id
           WHERE p.author_id = ${recipient} AND c.author_id <> p.author_id
+            AND NOT EXISTS (SELECT 1 FROM social_profiles sp WHERE sp.user_id=p.author_id AND sp.account_settings->>'notifyComments'='false')
             AND NOT actor.banned AND NOT recipient.banned
             AND NOT EXISTS (SELECT 1 FROM social_blocks
               WHERE (blocker_id = p.author_id AND blocked_id = c.author_id)
@@ -210,6 +212,23 @@ router.get("/notifications",async(req,res)=>{
           events.push(event(`social:comment:${comment.id}`, "social", "New comment on your post",
             `@${comment.username} commented on your post`, comment.created_at,
             sharing ? `/social?post=${comment.post_id}` : "/social"));
+        }
+      }
+      if (social && profiles && notifications && await featureEnabled("social_feed") && await featureEnabled("social_likes")) {
+        const {rows}=await db.execute<{post_id:string;username:string;actor_id:string;created_at:Date}>(sql`
+          SELECT p.id::text AS post_id, sp.username, l.user_id AS actor_id, l.created_at
+          FROM social_post_likes l JOIN social_posts p ON p.id=l.post_id
+          JOIN social_profiles sp ON sp.user_id=l.user_id
+          JOIN users actor ON actor.id=l.user_id
+          JOIN users recipient ON recipient.id=p.author_id
+          WHERE p.author_id=${recipient} AND l.user_id<>p.author_id AND NOT actor.banned AND NOT recipient.banned
+          AND NOT EXISTS (SELECT 1 FROM social_profiles owner WHERE owner.user_id=p.author_id AND owner.account_settings->>'notifyLikes'='false')
+          AND NOT EXISTS (SELECT 1 FROM social_blocks WHERE (blocker_id=p.author_id AND blocked_id=l.user_id) OR (blocker_id=l.user_id AND blocked_id=p.author_id))
+          ORDER BY l.created_at DESC LIMIT 35
+        `);
+        for(const like of rows){
+          const actorKey=createHash("sha256").update(like.actor_id).digest("hex");
+          events.push(event(`social:like:${like.post_id}:${actorKey}`,"social","New like on your post",`@${like.username} liked your post`,like.created_at,"/social"));
         }
       }
     } catch (err) {
