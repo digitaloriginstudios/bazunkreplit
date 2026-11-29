@@ -10,6 +10,8 @@ const browse=src("artifacts/sellbuydeal/src/pages/BrowsePage.tsx");
 const app=src("artifacts/sellbuydeal/src/App.tsx");
 const styles=src("artifacts/sellbuydeal/src/index.css");
 const nav=src("artifacts/sellbuydeal/src/components/MobileShopNav.tsx");
+const header=src("artifacts/sellbuydeal/src/components/Navbar.tsx");
+const more=src("artifacts/sellbuydeal/src/components/HeaderMegaModals.tsx");
 const inbox=src("artifacts/sellbuydeal/src/pages/MobileNotificationsPage.tsx");
 
 test("phone Direct Sale has its own simplified five-step journey",()=>{
@@ -35,9 +37,12 @@ test("mobile publication uses existing authenticated API, validates fields and p
 test("shopping navigation routes are mobile-only and keep checkout unobstructed",()=>{
  assert.match(nav,/md:hidden/);
  assert.match(nav,/location\.startsWith\("\/listing\/"\)/);
- assert.match(nav,/href:"\/sell\/direct"/);
- assert.match(nav,/href:"\/notifications"/);
- assert.match(nav,/openCart/);
+ assert.match(nav,/href:"\/sell"/);
+ assert.match(nav,/grid-cols-4/);
+ assert.match(nav,/<HeaderMegaModals/);
+ assert.match(more,/href:"\/notifications"/);
+ assert.match(more,/href:"\/social"/);
+ assert.match(header,/onClick=\{openCart\}[^>]*data-testid="mobile-floating-cart"/);
  assert.ok(!nav.includes('location.startsWith("/checkout")'));
  assert.match(app,/<MobileShopNav \/>/);
  assert.match(app,/<Route path="\/notifications" component=\{MobileNotificationsPage\} \/>/);
