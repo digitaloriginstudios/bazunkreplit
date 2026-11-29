@@ -140,7 +140,7 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
           defaultMode={profile.defaultFeed}
         />
       )}
-      {(!ready || !hasProfile || !!section) && <details open id="social-profile" className="social-card social-profile-card">
+      {(!ready || !hasProfile || !!section) && <details name="bazunk-social-settings" open id="social-profile" className="social-card social-profile-card">
         <summary className="cursor-pointer text-xl font-bold">{hasProfile ? "Profile and identity" : "Set up your Social profile"}</summary>
         {ready && !hasProfile && <p>Choose the username and display name other members will see on your posts and videos.</p>}
         <div className="mt-4">
@@ -220,7 +220,7 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
       )}
       {ready && hasProfile && section && (
         <>
-          <details className="social-card social-profile-card">
+          <details name="bazunk-social-settings" className="social-card social-profile-card">
             <summary className="cursor-pointer text-xl font-bold">Feed preferences</summary>
             {feedEnabled ? <form className="mt-4 space-y-3" onSubmit={(event) => savePreference(event, "defaultFeed")}>
               <label className="block">Default feed
@@ -233,7 +233,7 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
               <button className="social-button social-primary" disabled={saving}>Save feed preference</button>
             </form> : <p>The Social feed is currently unavailable.</p>}
           </details>
-          <details className="social-card social-profile-card">
+          <details name="bazunk-social-settings" className="social-card social-profile-card">
             <summary className="cursor-pointer text-xl font-bold">Shorts and videos</summary>
             {shortsEnabled ? <form className="mt-4 space-y-3" onSubmit={(event) => savePreference(event, "defaultShorts")}>
               <label className="block">Default Shorts view
@@ -245,13 +245,13 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
               <button className="social-button social-primary" disabled={saving}>Save video preference</button>
             </form> : <p>Shorts is currently unavailable.</p>}
           </details>
-          <details className="social-card social-profile-card">
+          <details name="bazunk-social-settings" className="social-card social-profile-card">
             <summary className="cursor-pointer text-xl font-bold">Privacy and safety</summary>
             <p className="my-3">Find an account to block it, or manage your blocked accounts.</p>
             <SocialPeople hasProfile={hasProfile} onRelationshipChange={() => setRelationshipVersion((version) => version + 1)} />
           </details>
           <SocialTranslationSettings />
-          <details className="social-card social-profile-card">
+          <details name="bazunk-social-settings" className="social-card social-profile-card">
             <summary className="cursor-pointer text-xl font-bold">Activity and personal data</summary>
             <SocialActivityHistory />
             <p className="my-3">Download your Social profile, posts, comments, likes, saves and account relationships.</p>
@@ -402,7 +402,7 @@ function SocialTranslationSettings() {
     })();
     return () => {active = false;};
   }, [getToken]);
-  return <details className="social-card social-profile-card">
+  return <details name="bazunk-social-settings" className="social-card social-profile-card">
     <summary className="cursor-pointer text-xl font-bold">Language and translation</summary>
     <form className="mt-3 space-y-3" onSubmit={async e => {
       e.preventDefault();setStatus("Saving…");
