@@ -3,7 +3,7 @@ import { Link } from "wouter";
 import { createPortal } from "react-dom";
 import { useRawSettings } from "@/context/SiteSettingsContext";
 import { featureForHref, isFeatureEnabled } from "@/components/FeatureGate";
-import { ArrowRight, BadgeCheck, Bell, Boxes, ChevronRight, CircleHelp, Coins, Film, Database, Flame, Gavel, Gift, Grid2X2, Handshake, Heart, Layers, LifeBuoy, Package, Radio, Rocket, Search, ShieldCheck, ShoppingCart, Sparkles, Store, Tag, TrendingUp, Truck, Users, Wrench, X, Zap } from "lucide-react";
+import { ArrowRight, BadgeCheck, Bell, Boxes, ChevronRight, CircleHelp, Coins, Film, Database, Flame, Gavel, Gift, Grid2X2, Handshake, Heart, Layers, LifeBuoy, MessageSquare, Package, Radio, Rocket, Search, ShieldCheck, ShoppingCart, Sparkles, Store, Tag, TrendingUp, Truck, Users, Wrench, X, Zap } from "lucide-react";
 
 type ModalKind = "more" | "sell";
 type Tile = { title:string; subtitle:string; href:string; icon:typeof Tag; tone:string };
@@ -19,6 +19,7 @@ const moreTiles:Tile[] = [
  {title:"Support",subtitle:"FAQs, guides & contact",href:"/support",icon:LifeBuoy,tone:"blue"},
  {title:"Promotional Videos",subtitle:"Explore Bazunk video promotions",href:"/videos",icon:Film,tone:"purple"},
  {title:"Data Platform",subtitle:"Product data, search & import tools",href:"https://data.bazunk.com",icon:Database,tone:"cyan"},
+ {title:"Social",subtitle:"Discover Shorts and community posts",href:"/social",icon:MessageSquare,tone:"purple"},
  {title:"Alerts",subtitle:"Your notifications",href:"/notifications",icon:Bell,tone:"gold"}
 ];
 const sellTiles:Tile[] = [
@@ -40,7 +41,7 @@ const sellSide:Tile[] = [
  {title:"Seller Tools",subtitle:"",href:"/promotions",icon:Wrench,tone:"gold"},
  {title:"Seller Support",subtitle:"",href:"/support",icon:CircleHelp,tone:"purple"}
 ];
-export function HeaderMegaModals({kind,onClose,onOpenCart}:{kind:ModalKind|null;onClose:()=>void;onOpenCart?:()=>void}) {
+export function HeaderMegaModals({kind,onClose}:{kind:ModalKind|null;onClose:()=>void}) {
  const settings=useRawSettings();
  const visible=(item:Tile)=>{const feature=featureForHref(item.href);return !feature||isFeatureEnabled(settings,feature);};
  const [section,setSection]=useState("Start Selling");
@@ -53,11 +54,6 @@ export function HeaderMegaModals({kind,onClose,onOpenCart}:{kind:ModalKind|null;
    {kind==="more"?<>
     <header className="bz-mega-more-head"><Grid2X2 className="bz-mega-head-icon"/><div><h2>More on Bazunk</h2><p>Discover more ways to buy, sell and get rewarded</p></div></header>
     <div className="bz-mega-more-grid">{moreTiles.filter(visible).map(item=><TileLink key={item.title} item={item}/>)}
-      {onOpenCart && <button type="button" className="bz-mega-tile bz-mega-blue text-left" onClick={() => { onClose(); onOpenCart(); }}>
-        <ShoppingCart className="bz-mega-tile-icon" aria-hidden="true" />
-        <span className="bz-mega-tile-copy"><strong>Cart</strong><small>Review items in your basket</small></span>
-        <ChevronRight className="bz-mega-chevron" aria-hidden="true" />
-      </button>}
     </div>
    </>:<>
     <header className="bz-mega-sell-head"><div className="bz-mega-sell-art" aria-hidden="true"><Store/><Package/><TrendingUp/></div><div><h2>Sell on Bazunk</h2><p>Turn your items into cash, reach more buyers and grow your business with a marketplace that's fair, flexible and full of opportunities.</p><div className="bz-mega-checks">{["List for free","Reach thousands of buyers","Sell new or used","Get paid securely"].map(x=><span key={x}><BadgeCheck/>{x}</span>)}</div></div></header>
