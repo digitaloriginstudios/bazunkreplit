@@ -250,6 +250,24 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
             <p className="my-3">Find an account to block it, or manage your blocked accounts.</p>
             <SocialPeople hasProfile={hasProfile} onRelationshipChange={() => setRelationshipVersion((version) => version + 1)} />
           </details>
+          <details className="social-card social-profile-card">
+            <summary className="cursor-pointer text-xl font-bold">Activity and personal data</summary>
+            <p className="my-3">Download your Social profile, posts, comments, likes, saves and account relationships.</p>
+            <button type="button" className="social-button social-primary" onClick={async () => {
+              try {
+                const token = await getToken();
+                if (!token) throw new Error("Please sign in again.");
+                const response = await fetch(socialApiUrl("account/export"), { headers: { Authorization: `Bearer ${token}` } });
+                if (!response.ok) throw new Error("Unable to export Social data.");
+                const url = URL.createObjectURL(await response.blob());
+                const link = document.createElement("a");
+                link.href = url;
+                link.download = "bazunk-social-data.json";
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+              } catch (error) { setError(error instanceof Error ? error.message : "Export failed."); }
+            }}>Download my Social data</button>
+          </details>
           {error && <p role="alert">{error}</p>}
           {saved && <p role="status">Settings saved.</p>}
         </>
