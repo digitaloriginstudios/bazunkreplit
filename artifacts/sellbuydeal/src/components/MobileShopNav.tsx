@@ -5,7 +5,7 @@ import { Grid2X2, Home, Search, Tag } from "lucide-react";
 import { HeaderMegaModals } from "./HeaderMegaModals";
 import { useCart } from "@/context/CartContext";
 
-/** Only on discovery routes: checkout and listing editors own their action footer. */
+/** Shared storefront navigation; dedicated transactional and immersive screens own their footer. */
 export function MobileShopNav() {
  const [location] = useLocation();
  const search = useSearch();
@@ -14,9 +14,13 @@ export function MobileShopNav() {
  const [unread,setUnread]=useState(0);
  const [moreOpen,setMoreOpen]=useState(false);
  const closeMore=useCallback(()=>setMoreOpen(false),[]);
- const visible=location==="/" || location.startsWith("/browse") ||
-  location.startsWith("/search") || location.startsWith("/categories") ||
-  location.startsWith("/listing/") || location.startsWith("/notifications") || (location==="/sell" && !new URLSearchParams(search).has("create"));
+ const path=location.replace(/\/$/,"") || "/";
+ const dedicated=/^\/(?:admin|setup|checkout|sign-in|sign-up|login|register)(?:\/|$)/.test(path)
+  || /^\/sell\/(?:import|snap)(?:\/|$)/.test(path)
+  || (path==="/sell" && new URLSearchParams(search).has("create"))
+  || path==="/flash-sales/create" || path==="/swap/create"
+  || /^\/live\/[^/]+$/.test(path) || path==="/social/shorts";
+ const visible=!dedicated;
  useEffect(()=>{
   if(!visible || !isSignedIn){setUnread(0);return;}
   const controller=new AbortController();
@@ -50,7 +54,7 @@ export function MobileShopNav() {
    style={{paddingBottom:"max(8px,env(safe-area-inset-bottom))"}}>
    <div className="grid grid-cols-4 gap-1">
     {links.map(({href,label,icon:Icon})=>{
-     const selected=location===href||(href==="/browse"&&(location.startsWith("/browse")||location.startsWith("/search")||location.startsWith("/categories")||location.startsWith("/listing/")));
+     const selected=location===href||(href==="/browse"&&(location.startsWith("/browse")||location.startsWith("/search")||location.startsWith("/categories")||location.startsWith("/listing/")||/^\/(?:auctions|flash-sales|classifieds|deals|eco|trending|new-arrivals|price-drops|ending-soon|free-delivery|under-5|under-10|99p-auctions|christmas)(?:\/|$)/.test(location)));
      return <Link key={href} href={href} aria-current={selected?"page":undefined}
       className={`relative flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-xl border px-0.5 py-1.5 text-[12px] leading-tight font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400 ${selected?"border-orange-400 bg-[#25456f] text-white shadow-[inset_0_-3px_0_#fb923c]":"border-transparent text-slate-100 hover:bg-[#243957] hover:text-white"}`}>
       <Icon className="h-5 w-5 shrink-0" aria-hidden="true"/>{label}
