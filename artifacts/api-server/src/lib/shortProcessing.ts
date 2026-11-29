@@ -1,3 +1,4 @@
+import { verifiedShort } from "./shortEligibility.js";
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import { featureEnabled } from "./featureFlags.js";
@@ -52,8 +53,20 @@ async function processMedia(row: Pending) {
       WHERE id = ${row.id} AND status = 'uploading'`);
   } else if (media.readyToStream) {
     if (row.caption_vtt) await uploadShortCaptions(row.stream_uid, row.caption_vtt);
-    await db.execute(sql`UPDATE social_shorts SET status = 'review', captions_ready = ${row.caption_vtt !== null}
-      WHERE id = ${row.id} AND status = 'uploading'`);
+    await db.execute(sql`
+      WITH candidate AS (
+        SELECT s.id, NOT owner.banned AND ${verifiedShort} AS eligible
+        FROM social_shorts s JOIN users owner ON owner.id = s.author_id
+        WHERE s.id = ${row.id} AND s.stream_uid = ${row.stream_uid} AND s.status = 'uploading'
+      )
+      UPDATE social_shorts s SET
+        status = CASE WHEN candidate.eligible THEN 'published' ELSE 'failed' END,
+        failure = CASE WHEN candidate.eligible THEN NULL ELSE 'Video is no longer eligible to publish.' END,
+        published_at = CASE WHEN candidate.eligible THEN now() ELSE NULL END,
+        captions_ready = candidate.eligible AND ${row.caption_vtt !== null},
+        caption_vtt = CASE WHEN candidate.eligible THEN s.caption_vtt ELSE NULL END
+      FROM candidate WHERE s.id = candidate.id AND s.status = 'uploading'
+        AND s.stream_uid = ${row.stream_uid}`);
   }
 }
 

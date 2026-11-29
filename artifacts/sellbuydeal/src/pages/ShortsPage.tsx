@@ -7,7 +7,6 @@ import {
   useEffect,
   useRef,
   useState,
-  type FormEvent,
 } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { Navbar } from "@/components/Navbar";
@@ -124,6 +123,8 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
   const [uploadStatus, setUploadStatus] = useState("");
   const [progress, setProgress] = useState<number | null>(null);
   const videoInput = useRef<HTMLInputElement>(null);
+  const uploading = useRef(false);
+  const detailsReady = Boolean(caption.trim()) && (kind !== "unboxing" || Boolean(order));
 
   useEffect(() => {
     if (kind !== "unboxing") return;
@@ -156,24 +157,16 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
     }
   }
 
-  async function upload(event: FormEvent) {
-    event.preventDefault();
-    if (busy) return;
-    if (!video || !caption.trim() || (kind === "unboxing" && !order)) {
-      const missing = [
-        !video && "choose a video",
-        !caption.trim() && "write a description",
-        kind === "unboxing" && !order && "select a delivered order",
-      ].filter(Boolean);
-      setError(`Before uploading, ${missing.join(", ")}.`);
-      return;
-    }
+  async function upload(file: File) {
+    if (busy || uploading.current || !detailsReady) return;
+    uploading.current = true;
+    setVideo(file);
     setBusy(true);
     setError("");
     let uploadId: string | undefined;
     try {
       setUploadStatus("Checking video…");
-      await checkVideo(video);
+      await checkVideo(file);
       setUploadStatus("Preparing upload…");
       const { uploadUrl, id } = await request<{
         id: string;
@@ -184,14 +177,14 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
         body: {
           kind,
           caption,
-          bytes: video.size,
+          bytes: file.size,
           orderId: kind === "unboxing" ? order : undefined,
           productIds: kind === "short" ? selected.map((item) => item.id) : [],
         },
       });
       uploadId = id;
       setUploadStatus("Uploading video…");
-      await transferVideo(uploadUrl, video, setProgress);
+      await transferVideo(uploadUrl, file, setProgress);
       onSaved();
     } catch (err) {
       if (uploadId)
@@ -202,6 +195,7 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
         ? "The upload timed out. Try again."
         : activityError(err));
     } finally {
+      uploading.current = false;
       setUploadStatus("");
       setProgress(null);
       setBusy(false);
@@ -209,9 +203,9 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
   }
 
   return (
-    <form id="shorts-uploader" noValidate className="social-card social-upload-form" onSubmit={upload}>
+    <form id="shorts-uploader" noValidate className="social-card social-upload-form" onSubmit={(event) => event.preventDefault()}>
       <h2 className="mb-2 text-xl font-bold">Upload a Short</h2>
-      <p className="mb-4 text-sm text-muted-foreground">Choose a vertical video, add a description and submit it for review.</p>
+      <p className="mb-4 text-sm text-muted-foreground">Add your details, then choose a vertical video. Upload starts immediately and the Short publishes after processing.</p>
       <fieldset disabled={busy} className="space-y-3">
         <label className="block">
           Video type
@@ -227,21 +221,6 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
             <option value="unboxing">Verified-purchase unboxing</option>
           </select>
         </label>
-        <div className="social-dropzone" onDragOver={(event) => event.preventDefault()}
-          onDrop={(event) => {
-            event.preventDefault();
-            if (!busy && event.dataTransfer.files[0]) { setVideo(event.dataTransfer.files[0]); setError(""); }
-          }}>
-          <CloudUpload size={32} aria-hidden="true" />
-          <strong>Drag and drop a vertical video</strong>
-          <span>Up to 90 seconds and 100 MB</span>
-          <input hidden ref={videoInput} type="file" accept="video/*" aria-label="Vertical video"
-            onChange={(event) => { if (event.target.files?.[0]) setVideo(event.target.files[0]); setError(""); }} />
-          <button type="button" className="social-button social-primary" onClick={() => videoInput.current?.click()}>
-            {video ? "Change video" : "Choose video"}
-          </button>
-          {video && <span className="max-w-full break-all">{video.name}</span>}
-        </div>
         <label className="block">
           Description
           <textarea
@@ -339,9 +318,32 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
             ))}
           </div>
         )}
-        <button type="submit" className="social-button social-primary" disabled={busy}>
-          Upload for review
-        </button>
+        {!detailsReady && <p className="text-sm text-muted-foreground">Enter a description{kind === "unboxing" ? " and select a delivered order" : ""} to choose a video.</p>}
+        <div className="social-dropzone" onDragOver={(event) => event.preventDefault()}
+          onDrop={(event) => {
+            event.preventDefault();
+            if (event.dataTransfer.files[0] && !busy) {
+              if (detailsReady) void upload(event.dataTransfer.files[0]);
+              else setError("Add a description and any required order details before choosing your video.");
+            }
+          }}>
+          <CloudUpload size={32} aria-hidden="true" />
+          <strong>Drag and drop a vertical video</strong>
+          <span>Up to 90 seconds and 100 MB</span>
+          <input hidden ref={videoInput} type="file" accept="video/*" aria-label="Vertical video"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) void upload(file);
+            }} />
+          <button type="button" className="social-button social-primary" disabled={!detailsReady} onClick={() => videoInput.current?.click()}>
+            {video && error ? "Choose another video" : "Choose video"}
+          </button>
+          {video && <span className="max-w-full break-all">{video.name}</span>}
+        </div>
+        {video && error && !busy && (
+          <button type="button" className="social-button" disabled={!detailsReady} onClick={() => void upload(video)}>Retry upload</button>
+        )}
         <p role="status" className="text-sm">{uploadStatus}</p>
         {progress !== null && <div>
           <progress aria-label="Video upload progress" value={progress} max={100} />

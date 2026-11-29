@@ -9,7 +9,7 @@ import {
 } from "../lib/listingVisibility.js";
 import { socialText, socialUnblocked } from "../lib/socialCatalog.js";
 import { profileOwner } from "./social.js";
-import { verifiedShort } from "./shorts.js";
+import { verifiedShort } from "../lib/shortEligibility.js";
 import { socialMonetisationRouter } from "./socialMonetisation.js";
 
 const router = Router();

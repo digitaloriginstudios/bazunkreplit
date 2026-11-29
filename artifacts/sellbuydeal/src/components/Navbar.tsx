@@ -294,7 +294,6 @@ export function Navbar({ watchlistCount, social = false }: { watchlistCount?: nu
   const primaryLinks: Array<{ href: string; label: string; live?: boolean }> = [
     { href: "/", label: "Home" },
     { href: "/browse", label: "Shop" },
-    { href: "/social", label: "Social" },
     { href: "/auctions", label: "Auctions" },
     { href: "/flash-sales", label: "Flash Sales" },
     { href: "/live", label: "Live", live: true },
@@ -336,6 +335,12 @@ export function Navbar({ watchlistCount, social = false }: { watchlistCount?: nu
             <Link href="/" className="flex items-center flex-shrink-0" data-testid="link-logo">
               {social ? <span className="social-brand">Bazunk</span> : useDefaultDarkLogo ? <span data-theme-edit="site_logo_url" className="flex h-9 w-[min(150px,40vw)] min-w-0 shrink items-center sm:h-9 md:h-12 xl:h-14 xl:w-[190px]"><img src={defaultLogo} alt={featureSettings.site_name||"Bazunk"} decoding="async" className="block h-full w-full object-contain object-left" /></span> : <img src={featureSettings.site_logo_url?.startsWith("/api/site-media/") ? API_BASE + featureSettings.site_logo_url : defaultLogo} alt={featureSettings.site_name||"Bazunk"} data-theme-edit="site_logo_url" decoding="async" className="h-7 sm:h-9 md:h-12 xl:h-14 w-auto object-contain" />}
             </Link>
+            {!social && visibleHref("/social") && (
+              <Link href="/social" className="inline-flex min-h-10 shrink-0 items-center rounded-lg px-2 text-sm font-bold text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-orange-400"
+                data-testid="link-top-social">
+                Social
+              </Link>
+            )}
             <Link
               href="/"
               aria-label="Home"
