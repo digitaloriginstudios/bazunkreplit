@@ -17,3 +17,9 @@ In a test environment, enable **Bazunk Social** and **Bazunk Shorts and unboxing
 Upload a test Short and wait for it to publish. Sign in as another account, watch it, click a product and report it. Use **Bazunk Social → Shorts moderation** to review reports and remove videos. Check the report in moderation and the unique engagement counts in **My videos**. Test an unboxing with a delivered live Stripe order owned by the viewer. Test-mode, refunded and unpaid orders are ineligible. Shorts can tag up to five listings. Unboxing clips use the order for verification and do not accept self-assigned product tags.
 
 The flags default to off. Validate signed playback, captions, upload CORS and moderation against the configured Stream account before enabling customer access.
+
+## Screening and report response
+
+The worker screens the description and five sampled frames through OpenAI Moderation before automatic publication. Set `OPENAI_API_KEY` on the API to enable the screen. Flagged videos and videos the service could not screen go to the existing review queue. Reviewers watch the whole video, including audio, before clearing it. Sampled frames and text cannot check every scene, spoken audio, or copyright ownership.
+
+Rehearse in staging with an owner, a separate reporter and an admin. Upload a harmless clip, confirm automatic publication, report it from the second account, and verify the report at **Bazunk Social → Shorts moderation**. Preview the clip, remove it, check that the report leaves the queue and that its public playback link stops working. Repeat with another clip and dismiss the report to verify that the video stays available. Use a clearly labelled test case if rehearsing copyright intake. Check that the worker eventually deletes the source of the removed video.

@@ -1,3 +1,4 @@
+import { screenShort } from "./shortScreening.js";
 import { verifiedShort } from "./shortEligibility.js";
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
@@ -15,6 +16,7 @@ import {
 type Pending = {
   id: string;
   stream_uid: string;
+  caption: string;
   caption_vtt: string | null;
   status: string;
   created_at: Date;
@@ -53,6 +55,8 @@ async function processMedia(row: Pending) {
       WHERE id = ${row.id} AND status = 'uploading'`);
   } else if (media.readyToStream) {
     if (row.caption_vtt) await uploadShortCaptions(row.stream_uid, row.caption_vtt);
+    const screening = await screenShort(row.stream_uid, Number(media.duration), row.caption);
+    const status = screening === "clear" ? "published" : "review";
     await db.execute(sql`
       WITH candidate AS (
         SELECT s.id, NOT owner.banned AND ${verifiedShort} AS eligible
@@ -60,9 +64,10 @@ async function processMedia(row: Pending) {
         WHERE s.id = ${row.id} AND s.stream_uid = ${row.stream_uid} AND s.status = 'uploading'
       )
       UPDATE social_shorts s SET
-        status = CASE WHEN candidate.eligible THEN 'published' ELSE 'failed' END,
+        status = CASE WHEN candidate.eligible THEN ${status} ELSE 'failed' END,
+        screening_status = ${screening},
         failure = CASE WHEN candidate.eligible THEN NULL ELSE 'Video is no longer eligible to publish.' END,
-        published_at = CASE WHEN candidate.eligible THEN now() ELSE NULL END,
+        published_at = CASE WHEN candidate.eligible AND ${status} = 'published' THEN now() ELSE NULL END,
         captions_ready = candidate.eligible AND ${row.caption_vtt !== null},
         caption_vtt = CASE WHEN candidate.eligible THEN s.caption_vtt ELSE NULL END
       FROM candidate WHERE s.id = candidate.id AND s.status = 'uploading'
@@ -80,7 +85,7 @@ export async function processPendingShorts() {
       ORDER BY processing_checked_at NULLS FIRST, created_at LIMIT 6 FOR UPDATE SKIP LOCKED
     )
     UPDATE social_shorts s SET processing_checked_at = now() FROM selected
-    WHERE s.id = selected.id RETURNING s.id, s.stream_uid, s.caption_vtt, s.status, s.created_at
+    WHERE s.id = selected.id RETURNING s.id, s.stream_uid, s.caption, s.caption_vtt, s.status, s.created_at
   `);
   await Promise.all(
     rows.map((row) =>

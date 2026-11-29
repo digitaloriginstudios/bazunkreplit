@@ -13,6 +13,7 @@ type Pending = {
   status: "review" | "published";
   verified: boolean;
   reports: string[];
+  screeningStatus?: "clear" | "flagged" | "unavailable" | null;
 };
 type Action = "approve" | "reject" | "remove" | "dismiss";
 
@@ -109,6 +110,8 @@ export function AdminShortsPage() {
                 Purchase verification is no longer valid.
               </p>
             )}
+            {item.screeningStatus === "flagged" && <p className="text-sm font-semibold">Automated screening flagged this video. Review before publishing.</p>}
+            {item.screeningStatus === "unavailable" && <p className="text-sm font-semibold">Automated screening could not complete. Review before publishing.</p>}
             {item.reports.length > 0 && (
               <p className="text-sm">Reports: {item.reports.join(", ")}</p>
             )}

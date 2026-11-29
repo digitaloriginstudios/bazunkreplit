@@ -428,13 +428,18 @@ router.use("/admin/social-shorts", requireAdmin, admin);
 admin.get("/", async (_req, res) => {
   res.set("Cache-Control", "no-store");
   const { rows } = await db.execute(sql`
-    SELECT s.id, s.caption, s.kind, s.status, p.username, s.created_at AS "createdAt",
+    SELECT s.id, s.caption, s.kind, s.status, p.username, s.created_at AS "createdAt", s.screening_status AS "screeningStatus",
       ARRAY(SELECT r.reason FROM social_short_reports r WHERE r.short_id = s.id AND r.resolved_at IS NULL
         ORDER BY r.created_at LIMIT 50) AS reports,
       ${verifiedShort} AS verified
     FROM social_shorts s JOIN social_profiles p ON p.user_id = s.author_id
     WHERE s.status = 'review' OR EXISTS (SELECT 1 FROM social_short_reports r WHERE r.short_id = s.id AND r.resolved_at IS NULL)
-    ORDER BY s.created_at LIMIT 80`);
+    ORDER BY EXISTS (
+      SELECT 1 FROM social_short_reports r WHERE r.short_id = s.id AND r.resolved_at IS NULL
+        AND r.reason IN ('unsafe', 'copyright')
+    ) DESC, EXISTS (
+      SELECT 1 FROM social_short_reports r WHERE r.short_id = s.id AND r.resolved_at IS NULL
+    ) DESC, s.created_at, s.id LIMIT 80`);
   res.json({ videos: rows });
 });
 

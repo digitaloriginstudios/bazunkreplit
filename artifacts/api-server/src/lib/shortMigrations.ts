@@ -14,6 +14,11 @@ export const shortMigrations = [
   )`,
   ],
   [
+    "social_shorts_screening",
+    sql`ALTER TABLE social_shorts ADD COLUMN IF NOT EXISTS screening_status TEXT
+      CHECK (screening_status IN ('clear','flagged','unavailable'))`,
+  ],
+  [
     "social_shorts_order_idx",
     sql`CREATE UNIQUE INDEX IF NOT EXISTS social_shorts_order_idx
     ON social_shorts (order_id) WHERE order_id IS NOT NULL AND status IN ('uploading','review','published')`,
