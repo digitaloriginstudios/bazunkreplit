@@ -22,7 +22,7 @@ test("phone Direct Sale has its own simplified five-step journey",()=>{
  assert.match(direct,/data-testid="mobile-direct-sale-actions"/);
  assert.match(direct,/data-testid="mobile-next-listing"/);
  assert.match(direct,/data-testid="mobile-publish-listing"/);
- assert.match(direct,/type="submit" disabled=\{publishing\|\|published\}/);
+ assert.match(direct,/type="submit" disabled=\{publishing\|\|published\|\|videoProgress\s*!==\s*null\}/);
 });
 test("mobile publication uses existing authenticated API, validates fields and preserves drafts",()=>{
  assert.match(direct,/async function handlePublish\(e: React.FormEvent\)/);
