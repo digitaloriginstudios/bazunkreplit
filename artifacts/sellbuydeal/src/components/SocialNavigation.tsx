@@ -4,8 +4,11 @@ import {
   Compass,
   House,
   ListChecks,
+  Plus,
+  UserRound,
   Shirt,
 } from "lucide-react";
+import type { MouseEvent } from "react";
 import { Link, useLocation } from "wouter";
 import {
   useRawSettings,
@@ -41,13 +44,33 @@ const destinations = [
   },
   {
     link: "/creators",
-    name: "Shop My Style",
+    name: "Creators",
     icon: Shirt,
     flag: "social_creators",
   },
 ];
 
-export function SocialNavigation() {
+function openProfile(event: MouseEvent<HTMLAnchorElement>) {
+  if (event.currentTarget.hash !== "#social-profile") return;
+  const profile = document.querySelector<HTMLDetailsElement>("#social-profile");
+  if (profile) profile.open = true;
+}
+
+function focusComposer(event: MouseEvent<HTMLAnchorElement>) {
+  if (event.currentTarget.hash !== "#social-create") return;
+  const composer = document.getElementById("social-post-body");
+  if (composer) composer.focus({ preventScroll: true });
+  else {
+    const profile = document.querySelector<HTMLDetailsElement>("#social-profile");
+    if (profile) profile.open = true;
+  }
+}
+
+export function SocialNavigation({
+  shell = false,
+  createHref = "#social-create",
+  profileHref = "#social-profile",
+}: { shell?: boolean; createHref?: string; profileHref?: string } = {}) {
   const [location] = useLocation();
   const settings = useRawSettings();
   const loaded = useSettingsLoaded();
@@ -55,7 +78,7 @@ export function SocialNavigation() {
   return (
     <nav
       aria-label="Bazunk Social navigation"
-      className="mb-5 flex flex-wrap gap-2 rounded-2xl border bg-card p-2"
+      className={shell ? "social-side-nav" : "mb-5 flex flex-wrap gap-2 rounded-2xl border bg-card p-2"}
     >
       {destinations
         .filter((item) => !item.flag || isFeatureEnabled(settings, item.flag))
@@ -69,13 +92,18 @@ export function SocialNavigation() {
               key={link}
               href={link}
               aria-current={current ? "page" : undefined}
-              className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${current ? "bg-[#4A5CE8] text-white" : "text-foreground hover:bg-muted"}`}
+              data-social-destination={name.toLowerCase()}
+              className={shell ? "social-side-link" : `inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${current ? "bg-[#4A5CE8] text-white" : "text-foreground hover:bg-muted"}`}
             >
               <Icon aria-hidden="true" size={16} />
               {name}
             </Link>
           );
         })}
+      {shell && <>
+        <a href={createHref} onClick={focusComposer} className="social-side-link social-mobile-create"><Plus size={19} aria-hidden="true" /> Create</a>
+        <a href={profileHref} onClick={openProfile} className="social-side-link social-mobile-profile"><UserRound size={19} aria-hidden="true" /> Profile</a>
+      </>}
     </nav>
   );
 }

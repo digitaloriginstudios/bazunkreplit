@@ -1,3 +1,6 @@
+import "@/components/social-storefront.css";
+import { Captions, Clapperboard, CloudUpload } from "lucide-react";
+import { SocialTrending } from "@/components/SocialMarketplace";
 import { socialApiUrl } from "@/lib/socialApi";
 import { SocialNavigation } from "@/components/SocialNavigation";
 import { SellerStories } from "@/components/SellerStories";
@@ -91,8 +94,9 @@ function SocialProfileForm() {
         />
       )}
       <details
+        id="social-profile"
         open={!hasProfile || Boolean(error)}
-        className="rounded-2xl border bg-card p-5 sm:p-7"
+        className="social-card social-profile-card"
       >
         <summary className="cursor-pointer text-xl font-bold">
           Your social profile
@@ -183,6 +187,11 @@ function SocialProfileForm() {
 export function SocialPage() {
   const { isLoaded, isSignedIn, userId } = useAuth();
   const profilesEnabled = useFeature("social_profiles");
+  const shortsEnabled = useFeature("social_shorts");
+  const discoveryEnabled = useFeature("social_discovery");
+  const collectionsEnabled = useFeature("social_collections");
+  const pollsEnabled = useFeature("social_polls");
+  const creatorsEnabled = useFeature("social_creators");
   const search = useSearch();
   const story = new URLSearchParams(search).get("story") ?? undefined;
   const post = new URLSearchParams(search).get("post");
@@ -195,31 +204,56 @@ export function SocialPage() {
   const signInHref = `/sign-in?redirect_url=${encodeURIComponent(next)}`;
   return (
     <>
-      <Navbar />
-      <main className="mx-auto min-h-[65vh] max-w-2xl px-4 py-10">
-        <h1 className="mb-6 text-3xl font-black">Bazunk Social</h1>
-        <SocialNavigation />
-        <div className="mb-5 empty:hidden">
-          <SellerStories manage focus={story} />
+      <Navbar social />
+      <main className="social-storefront">
+        <div className="social-layout">
+          <SocialNavigation shell createHref={isSignedIn ? "#social-create" : signInHref}
+            profileHref={isSignedIn ? (profilesEnabled ? "#social-profile" : "/dashboard") : signInHref} />
+          <div className="social-main">
+            <header className="social-title">
+              <h1>Bazunk Social</h1>
+              <p>Shop, share and discover products with a community that loves great finds.</p>
+            </header>
+            <div className="social-mobile-explore">
+              {collectionsEnabled && <Link href="/collections">Collections</Link>}
+              {pollsEnabled && <Link href="/social/polls">Polls</Link>}
+              {creatorsEnabled && <Link href="/creators">Creators</Link>}
+              {discoveryEnabled && <Link href="/social/discover">Discover</Link>}
+            </div>
+            <div className="social-stories empty:hidden"><SellerStories manage focus={story} /></div>
+            <div id="social-create" className="social-feed-main">
+              {!profilesEnabled ? (
+                <p className="social-card social-profile-card">Social profiles are currently unavailable.</p>
+              ) : !isLoaded ? (
+                <p role="status">Loading…</p>
+              ) : isSignedIn ? (
+                <SocialProfileForm key={userId} />
+              ) : (
+                <section className="social-card social-profile-card">
+                  <h2>Create a post</h2>
+                  <p>Sign in to share finds, follow creators and save products you like.</p>
+                  <Link href={signInHref} className="social-button social-primary">
+                    {post ? "Sign in to see this post" : story ? "Sign in to see this story" : "Sign in to join Social"}
+                  </Link>
+                </section>
+              )}
+            </div>
+          </div>
+          <aside aria-label="Create and shop" className="social-right">
+            {shortsEnabled && <section className="social-card social-short-card" aria-labelledby="social-short-title">
+              <h2 id="social-short-title"><Clapperboard aria-hidden="true" /> Upload a Short</h2>
+              <p>Share a quick video and tag the products you love.</p>
+              <Link className="social-dropzone" href="/social/shorts?upload=1">
+                <CloudUpload size={34} aria-hidden="true" />
+                <strong>Upload a vertical video</strong>
+                <span>Up to 90 seconds and 100 MB</span>
+                <span className="social-button social-primary">Choose video</span>
+              </Link>
+              <Link className="social-button social-caption-link" href="/social/shorts?upload=1#shorts-captions"><Captions size={18} aria-hidden="true" /> Add captions</Link>
+            </section>}
+            <SocialTrending />
+          </aside>
         </div>
-        {!profilesEnabled ? (
-          <p>Social profiles are currently unavailable.</p>
-        ) : !isLoaded ? (
-          <p role="status">Loading…</p>
-        ) : isSignedIn ? (
-          <SocialProfileForm key={userId} />
-        ) : (
-          <Link
-            href={signInHref}
-            className="rounded-xl bg-[#4A5CE8] px-4 py-2 font-semibold text-white"
-          >
-            {post
-              ? "Sign in to see this post"
-              : story
-                ? "Sign in to see this story"
-                : "Sign in to set up your profile"}
-          </Link>
-        )}
       </main>
     </>
   );

@@ -4,6 +4,10 @@ const apiBase = (
   (import.meta.env.DEV ? "" : "https://bazunk-api-ifqs.onrender.com")
 ).replace(/\/+$/, "");
 
+export function marketplaceApiUrl(path: string) {
+  return `${apiBase}${path}`;
+}
+
 export function socialApiUrl(path: string) {
-  return `${apiBase}/api/social/${path}`;
+  return marketplaceApiUrl(`/api/social/${path}`);
 }

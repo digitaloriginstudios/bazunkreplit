@@ -8,7 +8,7 @@ import { useTheme } from "next-themes";
 import { Link, useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Search, User, HelpCircle, X, Eye, CheckCircle2, ChevronRight,
+  Search, Bell, User, HelpCircle, X, Eye, CheckCircle2, ChevronRight,
   Heart, ShoppingCart, Tag, ChevronDown, LogOut,
   LayoutDashboard, Menu, Home, Grid3X3, List, Newspaper, MessageSquare,
   Gavel, Zap, Gift, Package, Radio, Handshake, Info,
@@ -142,7 +142,7 @@ const MOBILE_NAV_LINKS = [
   { href: "/videos",           label: "Promotional Videos", icon: Film },
 ];
 
-export function Navbar({ watchlistCount }: { watchlistCount?: number } = {}) {
+export function Navbar({ watchlistCount, social = false }: { watchlistCount?: number; social?: boolean } = {}) {
   const { user, logout } = useAuth();
   const { itemCount, openCart } = useCart();
   const { currency, setCurrency, formatPrice, country, setCountry } = useCurrency();
@@ -304,8 +304,9 @@ export function Navbar({ watchlistCount }: { watchlistCount?: number } = {}) {
 
   return (
     <>
-      <nav data-bz-site-header className="bz-mockup-header relative z-50 w-full bg-white shadow-sm">
-        <div className="bz-mockup-topbar border-b border-gray-100 bg-gray-50 px-4 py-1.5 flex items-center gap-2" aria-label="Delivery and currency preferences">
+      <nav aria-label={social ? "Bazunk marketplace" : undefined} data-bz-site-header
+        className={social ? "social-market-header relative z-50" : "bz-mockup-header relative z-50 w-full bg-white shadow-sm"}>
+        {!social && <div className="bz-mockup-topbar border-b border-gray-100 bg-gray-50 px-4 py-1.5 flex items-center gap-2" aria-label="Delivery and currency preferences">
           <div className="inline-flex min-w-0 shrink-0 items-stretch divide-x divide-slate-200 rounded-xl border border-slate-200 bg-white shadow-sm">
             <label className="relative flex min-w-0 cursor-pointer items-center gap-2 rounded-l-xl px-2.5 py-1.5 transition hover:bg-orange-50 focus-within:ring-2 focus-within:ring-orange-500 sm:px-3">
               <span aria-hidden="true" className="text-xl leading-none">{country.flag}</span>
@@ -327,13 +328,13 @@ export function Navbar({ watchlistCount }: { watchlistCount?: number } = {}) {
             <button type="button" onClick={() => setMoreOpen(v=>!v)} aria-haspopup="dialog" aria-expanded={moreOpen} data-testid="button-more-nav" className="bz-mockup-top-more"><Grid3X3 size={17}/> More <ChevronDown size={14} className={moreOpen?"rotate-180":""}/></button>
              <Link href="/sell" className="bz-mockup-top-sell inline-flex items-center gap-[7px]"><Store size={17}/> Sell on Bazunk</Link>
           </div>
-        </div>
+        </div>}
         <div className="mx-auto w-full max-w-[1920px] px-4 lg:px-7 h-16 md:h-20 flex items-center gap-3 lg:gap-4 bz-mockup-mainbar">
 
           {/* Theme + Logo */}
           <div className="bz-header-brand flex items-center gap-2 flex-shrink-0">
             <Link href="/" className="flex items-center flex-shrink-0" data-testid="link-logo">
-              {useDefaultDarkLogo ? <span data-theme-edit="site_logo_url" className="flex h-9 w-[min(150px,40vw)] min-w-0 shrink items-center sm:h-9 md:h-12 xl:h-14 xl:w-[190px]"><img src={defaultLogo} alt={featureSettings.site_name||"Bazunk"} decoding="async" className="block h-full w-full object-contain object-left" /></span> : <img src={featureSettings.site_logo_url?.startsWith("/api/site-media/") ? API_BASE + featureSettings.site_logo_url : defaultLogo} alt={featureSettings.site_name||"Bazunk"} data-theme-edit="site_logo_url" decoding="async" className="h-7 sm:h-9 md:h-12 xl:h-14 w-auto object-contain" />}
+              {social ? <span className="social-brand">Bazunk</span> : useDefaultDarkLogo ? <span data-theme-edit="site_logo_url" className="flex h-9 w-[min(150px,40vw)] min-w-0 shrink items-center sm:h-9 md:h-12 xl:h-14 xl:w-[190px]"><img src={defaultLogo} alt={featureSettings.site_name||"Bazunk"} decoding="async" className="block h-full w-full object-contain object-left" /></span> : <img src={featureSettings.site_logo_url?.startsWith("/api/site-media/") ? API_BASE + featureSettings.site_logo_url : defaultLogo} alt={featureSettings.site_name||"Bazunk"} data-theme-edit="site_logo_url" decoding="async" className="h-7 sm:h-9 md:h-12 xl:h-14 w-auto object-contain" />}
             </Link>
             <Link
               href="/"
@@ -347,10 +348,17 @@ export function Navbar({ watchlistCount }: { watchlistCount?: number } = {}) {
           </div>
 
           {/* Desktop category trigger stays visible beside the main navigation. */}
-          <button type="button" className="bz-mockup-categories hidden xl:flex" aria-haspopup="dialog" aria-expanded={categoryDrawerOpen} onClick={()=>setCategoryDrawerOpen(v=>!v)}><Menu className="h-5 w-5"/> Categories <ChevronDown className="h-4 w-4"/></button>
+          {!social && <button type="button" className="bz-mockup-categories hidden xl:flex" aria-haspopup="dialog" aria-expanded={categoryDrawerOpen} onClick={()=>setCategoryDrawerOpen(v=>!v)}><Menu className="h-5 w-5"/> Categories <ChevronDown className="h-4 w-4"/></button>}
+
+          {social && <div className="social-market-links">
+            <Link href="/social" aria-current={location === "/social" ? "page" : undefined} className="social-market-active">Social</Link>
+            <Link href="/browse">Shop</Link>
+            <Link href="/sell">Sell</Link>
+            <Link href="/support">Help</Link>
+          </div>}
 
           {/* Desktop nav */}
-          <div className="bz-header-primary-nav hidden xl:flex items-center gap-1 text-sm font-medium flex-shrink-0">
+          {!social && <div className="bz-header-primary-nav hidden xl:flex items-center gap-1 text-sm font-medium flex-shrink-0">
 
             {/* Primary links */}
             {primaryLinks.map(({ href, label, live }) => {
@@ -382,7 +390,7 @@ export function Navbar({ watchlistCount }: { watchlistCount?: number } = {}) {
             })}
 
             
-          </div>
+          </div>}
 
           {/* Search occupies its own full-width slot beside navigation. */}
           <div className="bz-header-search-slot">
@@ -395,7 +403,7 @@ export function Navbar({ watchlistCount }: { watchlistCount?: number } = {}) {
                   value={query}
                   onChange={(e) => { setQuery(e.target.value); setSearchOpen(true); }}
                   onFocus={() => query.trim() && setSearchOpen(true)}
-                  placeholder={featureSettings.header_search_placeholder||"Search listings..."}
+                  placeholder={social ? "Search products" : featureSettings.header_search_placeholder||"Search listings..."}
                   className="w-full min-w-0 pl-10 pr-9 rounded-full bg-gray-100 border border-gray-200 focus-visible:border-[#F26B21]/50 focus-visible:ring-2 focus-visible:ring-[#F26B21]/20 h-11 text-sm"
                   data-testid="input-search" data-theme-edit="header_search_placeholder"
                 />
@@ -503,6 +511,7 @@ export function Navbar({ watchlistCount }: { watchlistCount?: number } = {}) {
             {/* Logged IN actions */}
             {user && (
               <>
+                {social && <Link href="/notifications" className="social-alert-link" aria-label="Notifications"><Bell size={19} /></Link>}
                 {/* Messages */}
                 <button
                   onClick={() => setMessageCenterOpen(true)}
@@ -587,6 +596,7 @@ export function Navbar({ watchlistCount }: { watchlistCount?: number } = {}) {
             </button>
           </div>
         </div>
+        {!social && <>
         <div className="relative lg:hidden px-4 pb-3">
           <form onSubmit={(event) => { setSearchOpen(false); handleSubmit(event); }} className="flex gap-2" role="search" aria-label="Search marketplace">
             <input type="search" value={query} onChange={e => { setQuery(e.target.value); setSearchOpen(true); }} onFocus={e => { setSearchOpen(true); window.setTimeout(() => e.target.scrollIntoView({block:"nearest",behavior:"smooth"}),150); }} placeholder={t("search")} aria-label="Search listings" aria-expanded={searchOpen && !!query.trim()} aria-controls="mobile-search-suggestions" className="min-w-0 flex-1 rounded-xl bg-gray-100 px-3 py-2 text-base text-gray-800 scroll-mt-4" />
@@ -614,6 +624,7 @@ export function Navbar({ watchlistCount }: { watchlistCount?: number } = {}) {
         </div>
         {/* Brand colour accent */}
         <div className="h-[3px] w-full bg-gradient-to-r from-[#1E6FE8] via-[#4A5CE8] to-[#F5B301]" />
+        </>}
       </nav>
 
       <BuyerProtectionModal open={protectionOpen} onClose={() => setProtectionOpen(false)} />
