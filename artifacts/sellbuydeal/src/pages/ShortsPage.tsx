@@ -387,6 +387,42 @@ function MyVideos({ revision }: { revision: number }) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
+  const [removing, setRemoving] = useState<string | null>(null);
+
+  const [editing, setEditing] = useState<string | null>(null);
+  const [description, setDescription] = useState("");
+  const [saving, setSaving] = useState(false);
+  async function saveDescription(id: string) {
+    if (saving || !description.trim()) return;
+    setSaving(true);
+    setError("");
+    try {
+      const updated = await request<Pick<OwnShort, "caption" | "status">>(`shorts/${id}`, {
+        method: "PATCH", body: { caption: description },
+      });
+      setVideos((current) => current.map((item) => item.id === id ? { ...item, ...updated } : item));
+      setEditing(null);
+    } catch (err) {
+      setError(activityError(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove(id: string) {
+    if (removing || !window.confirm("Remove this Short from Bazunk?")) return;
+    setRemoving(id);
+    setError("");
+    try {
+      await request(`shorts/${id}`, { method: "DELETE" });
+      setVideos((current) => current.map((item) => item.id === id ? { ...item, status: "removed" } : item));
+    } catch (err) {
+      setError(activityError(err));
+    } finally {
+      setRemoving(null);
+    }
+  }
+
   useEffect(() => {
     const controller = new AbortController();
     let timer: number | undefined;
@@ -440,6 +476,21 @@ function MyVideos({ revision }: { revision: number }) {
           </p>
           {video.failure && (
             <p className="text-sm text-red-600">{video.failure}</p>
+          )}
+          {["published", "review"].includes(video.status) && (
+            editing === video.id ? <form onSubmit={(event) => { event.preventDefault(); void saveDescription(video.id); }} className="space-y-2">
+              <label className="block">Video description
+                <textarea className={activityField} maxLength={500} value={description} onChange={(event) => setDescription(event.target.value)} disabled={saving} />
+              </label>
+              <button type="submit" className={activityButton} disabled={saving || !description.trim()}>Save description</button>
+              <button type="button" className={activityButton} disabled={saving} onClick={() => setEditing(null)}>Cancel</button>
+            </form> : <div className="flex flex-wrap gap-2">
+              <button type="button" className={activityButton} disabled={removing !== null || saving}
+                onClick={() => { setEditing(video.id); setDescription(video.caption); }}>Edit description</button>
+              <button type="button" className={activityButton} disabled={removing !== null || saving} onClick={() => void remove(video.id)}>
+                {removing === video.id ? "Removing…" : "Remove video"}
+              </button>
+            </div>
           )}
           {["published", "removed"].includes(video.status) && (
             <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
@@ -763,12 +814,23 @@ function ShortFeed({ kind, focus }: { kind?: Kind; focus?: string }) {
 }
 
 function ShortsContent() {
+  const request = useSocialActivity();
   const [, navigate] = useLocation();
   const search = useSearch();
   const params = new URLSearchParams(search);
   const focus = params.get("video") ?? undefined;
   const openUpload = params.get("upload") === "1";
-  const [tab, setTab] = useState<"shorts" | "unboxings" | "mine">("shorts");
+  const [chosenTab, setTab] = useState<"shorts" | "unboxings" | "mine" | null>(null);
+  const [defaultTab, setDefaultTab] = useState<"shorts" | "unboxings">("shorts");
+  const tab = focus ? "shorts" : chosenTab ?? (params.get("tab") === "mine" ? "mine" : defaultTab);
+  useEffect(() => {
+    const controller = new AbortController();
+    void request<{ profile: { defaultShorts?: string } | null }>("profile", { signal: controller.signal })
+      .then(({ profile }) => {
+        if (!controller.signal.aborted && profile?.defaultShorts === "unboxings") setDefaultTab("unboxings");
+      }).catch(() => {});
+    return () => controller.abort();
+  }, [request]);
   const [manualUpload, setManualUpload] = useState(false);
   const upload = openUpload || manualUpload;
   function closeUpload() {
@@ -783,6 +845,7 @@ function ShortsContent() {
     <>
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-3xl font-black">Bazunk Shorts</h1>
+        <Link className={activityButton} href="/social?settings=videos">Video settings</Link>
         <button
           className={activityButton}
           type="button"
@@ -840,7 +903,7 @@ export function ShortsPage() {
   const { isSignedIn, userId } = useAuth();
   return (
     <>
-      <Navbar social />
+      <Navbar />
       <main className="social-storefront"><div className="social-uploader-page space-y-4">
         <SocialNavigation />
         {isSignedIn ? (

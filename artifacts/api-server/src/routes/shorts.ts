@@ -1,3 +1,4 @@
+import { moderateShortFrames } from "../lib/shortScreening.js";
 import { r2Selected, r2ShortConfigIssues, r2ShortMaxBytes, r2ShortQuota, reserveR2Short, r2ShortPlayback } from "../lib/shortR2.js";
 import { paidOrder, verifiedShort } from "../lib/shortEligibility.js";
 import { logger } from "../lib/logger.js";
@@ -297,6 +298,52 @@ shorts.delete("/:id/upload", async (req, res) => {
   const result =
     await db.execute(sql`UPDATE social_shorts SET status = 'failed', failure = 'Upload cancelled.', caption_vtt = NULL
     WHERE id = ${id} AND author_id = ${viewer} AND status = 'uploading' RETURNING id`);
+  res.sendStatus(result.rows.length ? 204 : 404);
+});
+
+shorts.patch("/:id", async (req, res) => {
+  const viewer = await profileOwner(req, res);
+  if (!viewer) return;
+  const { id } = req.params;
+  const caption = socialText(req.body?.caption, 500);
+  if (!socialActivityId.test(id)) return void res.sendStatus(404);
+  if (!caption) return void res.status(400).json({ error: "Enter a description of up to 500 characters." });
+  const { rows: [current] } = await db.execute<{ caption: string; status: string }>(sql`
+    SELECT caption, status FROM social_shorts WHERE id = ${id} AND author_id = ${viewer}
+      AND status IN ('review','published')
+  `);
+  if (!current) return void res.sendStatus(404);
+  if (current.caption === caption) return void res.json(current);
+  // The video is unchanged. Screen the edited text before keeping a published Short visible.
+  const screening = await moderateShortFrames(caption, []);
+  const { rows: [updated] } = await db.execute(sql`
+    UPDATE social_shorts SET caption = ${caption},
+      status = CASE WHEN ${screening} = 'clear' THEN status ELSE 'review' END,
+      screening_status = CASE WHEN ${screening} = 'clear' THEN screening_status ELSE ${screening} END
+    WHERE id = ${id} AND author_id = ${viewer} AND status = ${current.status}
+      AND caption = ${current.caption}
+    RETURNING caption, status
+  `);
+  if (!updated) return void res.status(409).json({ error: "That Short changed. Reload My videos and try again." });
+  res.json(updated);
+});
+
+shorts.delete("/:id", async (req, res) => {
+  const viewer = await profileOwner(req, res);
+  if (!viewer) return;
+  const { id } = req.params;
+  if (!socialActivityId.test(id)) return void res.sendStatus(404);
+  const result = await db.transaction(async (tx) => {
+    const removed = await tx.execute(sql`
+      UPDATE social_shorts SET status = 'removed', caption_vtt = NULL, processing_checked_at = NULL
+      WHERE id = ${id} AND author_id = ${viewer} AND status IN ('review','published') RETURNING id
+    `);
+    if (removed.rows.length) await tx.execute(sql`
+      UPDATE social_short_reports SET resolved_at = now()
+      WHERE short_id = ${id} AND resolved_at IS NULL
+    `);
+    return removed;
+  });
   res.sendStatus(result.rows.length ? 204 : 404);
 });
 

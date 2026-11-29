@@ -75,6 +75,10 @@ async function runAppMigrations() {
       bio TEXT NOT NULL DEFAULT '' CHECK (char_length(bio) <= 280)
     )
   `, "social_profiles");
+  await run(sql`ALTER TABLE social_profiles
+    ADD COLUMN IF NOT EXISTS default_feed TEXT NOT NULL DEFAULT 'latest',
+    ADD COLUMN IF NOT EXISTS default_shorts TEXT NOT NULL DEFAULT 'shorts'
+  `, "social_profile_preferences");
   await run(sql`
     CREATE TABLE IF NOT EXISTS social_follows (
       follower_id TEXT REFERENCES social_profiles(user_id) ON DELETE CASCADE,

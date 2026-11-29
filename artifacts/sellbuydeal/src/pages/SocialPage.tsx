@@ -1,5 +1,5 @@
 import "@/components/social-storefront.css";
-import { Clapperboard, CloudUpload } from "lucide-react";
+import { Clapperboard, CloudUpload, Settings } from "lucide-react";
 import { SocialTrending } from "@/components/SocialMarketplace";
 import { socialApiUrl } from "@/lib/socialApi";
 import { SocialNavigation } from "@/components/SocialNavigation";
@@ -12,7 +12,15 @@ import { SocialPeople } from "@/components/SocialPeople";
 import { Navbar } from "@/components/Navbar";
 import { useFeature } from "@/components/FeatureGate";
 
-type Profile = { username: string; displayName: string; bio: string };
+type Profile = {
+  username: string;
+  displayName: string;
+  bio: string;
+  defaultFeed?: "latest" | "following" | "saved";
+  defaultShorts?: "shorts" | "unboxings";
+};
+const sections = [["profile", "Edit profile"], ["feeds", "Feeds"], ["videos", "Videos"], ["privacy", "Privacy"]] as const;
+type SettingsSection = (typeof sections)[number][0];
 const emptyProfile: Profile = { username: "", displayName: "", bio: "" };
 
 async function profileRequest(
@@ -36,9 +44,12 @@ async function profileRequest(
   return data.profile as Profile | null;
 }
 
-function SocialProfileForm() {
+function SocialProfileForm({ section }: { section?: SettingsSection }) {
   const { getToken, userId } = useAuth();
   const feedEnabled = useFeature("social_feed");
+  const followingEnabled = useFeature("social_follows");
+  const savedEnabled = useFeature("social_saves");
+  const shortsEnabled = useFeature("social_shorts");
   const [relationshipVersion, setRelationshipVersion] = useState(0);
   const [profile, setProfile] = useState(emptyProfile);
   const [hasProfile, setHasProfile] = useState(false);
@@ -94,23 +105,56 @@ function SocialProfileForm() {
     }
   }
 
+  async function savePreference(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const key = section === "feeds" ? "defaultFeed" : "defaultShorts";
+    setSaving(true);
+    setSaved(false);
+    setError("");
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in again.");
+      const response = await fetch(socialApiUrl("profile/preferences"), {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ [key]: data.get(key) }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not save your preference.");
+      setProfile(result.profile);
+      setSaved(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save your preference.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const fieldClass = "w-full rounded-lg border bg-background px-3 py-2";
   return (
     <>
-      {ready && feedEnabled && (
+      {section && ready && hasProfile && (
+        <nav aria-label="Social settings sections" className="mb-4 flex flex-wrap gap-2">
+          {sections.map(([value, label]) => (
+            <Link key={value} className="social-button" aria-current={section === value ? "page" : undefined}
+              href={`/social?settings=${value}`}>{label}</Link>
+          ))}
+        </nav>
+      )}
+      {!section && ready && hasProfile && <Link className="social-button mb-4" href="/social?settings=profile">
+        <Settings size={16} aria-hidden="true" /> Social settings
+      </Link>}
+      {!section && ready && feedEnabled && hasProfile && (
         <SocialFeed
           hasProfile={hasProfile}
           relationshipVersion={relationshipVersion}
+          defaultMode={profile.defaultFeed}
         />
       )}
-      <details
-        id="social-profile"
-        open={!hasProfile || Boolean(error)}
-        className="social-card social-profile-card"
-      >
-        <summary className="cursor-pointer text-xl font-bold">
-          Your social profile
-        </summary>
+      {(!ready || !hasProfile || section === "profile") && <section id="social-profile" className="social-card social-profile-card">
+        <h2 className="text-xl font-bold">{hasProfile ? "Edit Social profile" : "Set up your Social profile"}</h2>
+        {ready && !hasProfile && <p>Choose the username and display name other members will see on your posts and videos.</p>}
         <div className="mt-4">
           {error && (
             <p className="mb-3 text-red-600" role="alert">
@@ -119,6 +163,7 @@ function SocialProfileForm() {
           )}
           {!ready && !error && <p role="status">Loading profile…</p>}
           {!ready && error && <button type="button" className="social-button" onClick={() => setAttempt((value) => value + 1)}>Retry loading profile</button>}
+          {ready && saved && section === "profile" && <Link className="social-button" href="/social">Go to Social feed</Link>}
           {ready && (
             <form onSubmit={save} className="space-y-4">
               <fieldset disabled={saving} className="space-y-4">
@@ -175,15 +220,49 @@ function SocialProfileForm() {
                   type="submit"
                   className="rounded-xl bg-[#4A5CE8] px-4 py-2 font-semibold text-white disabled:opacity-60"
                 >
-                  {saving ? "Saving…" : "Save profile"}
+                  {saving ? "Saving…" : hasProfile ? "Save profile" : "Create Social profile"}
                 </button>
               </fieldset>
               {saved && <p role="status">Profile saved.</p>}
             </form>
           )}
         </div>
-      </details>
-      {ready && (
+      </section>}
+      {ready && feedEnabled && !hasProfile && !section && (
+        <SocialFeed hasProfile={false} relationshipVersion={relationshipVersion} />
+      )}
+      {ready && hasProfile && (section === "feeds" || section === "videos") && (
+        <section className="social-card social-profile-card" key={section}>
+          <h2>{section === "feeds" ? "Feed preferences" : "Video preferences"}</h2>
+          {section === "videos" && shortsEnabled && <div className="my-3 flex flex-wrap gap-2">
+            <Link className="social-button" href="/social/shorts?tab=mine">My videos</Link>
+            <Link className="social-button" href="/social/shorts?upload=1">Upload a Short</Link>
+          </div>}
+          {section === "feeds" && !feedEnabled ? <p>The Social feed is currently unavailable.</p>
+            : section === "videos" && !shortsEnabled ? <p>Shorts is currently unavailable.</p>
+            : <form className="space-y-3" onSubmit={savePreference}>
+                <label className="block">
+                  {section === "feeds" ? "Default feed" : "Default Shorts view"}
+                  {section === "feeds" ? <select name="defaultFeed" className={fieldClass} defaultValue={profile.defaultFeed ?? "latest"} disabled={saving}>
+                    <option value="latest">Latest</option>
+                    {followingEnabled && <option value="following">Following</option>}
+                    {savedEnabled && <option value="saved">Saved</option>}
+                  </select> : <select name="defaultShorts" className={fieldClass} defaultValue={profile.defaultShorts ?? "shorts"} disabled={saving}>
+                    <option value="shorts">Shorts</option>
+                    <option value="unboxings">Verified-purchase unboxings</option>
+                  </select>}
+                </label>
+                <button type="submit" className="social-button social-primary" disabled={saving}>Save preference</button>
+              </form>}
+          {error && <p role="alert">{error}</p>}
+          {saved && <p role="status">Settings saved.</p>}
+        </section>
+      )}
+      {ready && hasProfile && section === "privacy" && <section className="social-card social-profile-card">
+        <h2>Privacy</h2>
+        <p>Find an account to block it, or open your blocked accounts list to unblock someone.</p>
+      </section>}
+      {ready && hasProfile && (!section || section === "privacy") && (
         <SocialPeople
           hasProfile={hasProfile}
           onRelationshipChange={() =>
@@ -204,9 +283,11 @@ export function SocialPage() {
   const pollsEnabled = useFeature("social_polls");
   const creatorsEnabled = useFeature("social_creators");
   const search = useSearch();
-  const story = new URLSearchParams(search).get("story") ?? undefined;
+  const query = new URLSearchParams(search);
+  const section = sections.find(([value]) => value === query.get("settings"))?.[0];
+  const story = query.get("story") ?? undefined;
   const post = new URLSearchParams(search).get("post");
-  const next =
+  const next = section ? `/social?settings=${section}` :
     post && /^[1-9][0-9]{0,17}$/.test(post)
       ? `/social?post=${post}`
       : story && /^[a-f0-9-]{36}$/.test(story)
@@ -215,14 +296,15 @@ export function SocialPage() {
   const signInHref = `/sign-in?redirect_url=${encodeURIComponent(next)}`;
   return (
     <>
-      <Navbar social />
+      <Navbar />
       <main className="social-storefront">
         <div className="social-layout">
           <SocialNavigation shell createHref={isSignedIn ? "#social-create" : signInHref}
-            profileHref={isSignedIn ? (profilesEnabled ? "#social-profile" : "/dashboard") : signInHref} />
+            profileHref={isSignedIn ? (profilesEnabled ? "/social?settings=profile" : "/dashboard") : signInHref} />
           <div className="social-main">
             <header className="social-title">
-              <h1>Bazunk Social</h1>
+              <h1>{section ? "Social settings" : "Bazunk Social"}</h1>
+              {section && <Link className="social-button" href="/social">Back to Social</Link>}
               <p>Shop, share and discover products with a community that loves great finds.</p>
             </header>
             <div className="social-mobile-explore">
@@ -231,12 +313,12 @@ export function SocialPage() {
               {creatorsEnabled && <Link href="/creators">Creators</Link>}
               {discoveryEnabled && <Link href="/social/discover">Discover</Link>}
             </div>
-            <div className="social-stories empty:hidden"><SellerStories manage focus={story} /></div>
+            {!section && <div className="social-stories empty:hidden"><SellerStories manage focus={story} /></div>}
             <div id="social-create" className="social-feed-main">
               {!profilesEnabled ? (
                 <p className="social-card social-profile-card">Social profiles are currently unavailable.</p>
               ) : isSignedIn ? (
-                <SocialProfileForm key={userId} />
+                <SocialProfileForm key={`${userId}:${section ?? "feed"}`} section={section} />
               ) : (
                 <section className="social-card social-profile-card">
                   <h2>Create a post</h2>

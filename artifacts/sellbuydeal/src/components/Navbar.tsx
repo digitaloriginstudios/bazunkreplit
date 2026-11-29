@@ -299,6 +299,7 @@ export function Navbar({ watchlistCount, social = false }: { watchlistCount?: nu
     { href: "/live", label: "Live", live: true },
     { href: "/deals", label: "Deals" },
     { href: "/eco", label: "Eco" },
+    { href: "/social", label: "Social" },
   ].filter(x => visibleHref(x.href));
 
   return (
@@ -335,12 +336,6 @@ export function Navbar({ watchlistCount, social = false }: { watchlistCount?: nu
             <Link href="/" className="flex items-center flex-shrink-0" data-testid="link-logo">
               {social ? <span className="social-brand">Bazunk</span> : useDefaultDarkLogo ? <span data-theme-edit="site_logo_url" className="flex h-9 w-[min(150px,40vw)] min-w-0 shrink items-center sm:h-9 md:h-12 xl:h-14 xl:w-[190px]"><img src={defaultLogo} alt={featureSettings.site_name||"Bazunk"} decoding="async" className="block h-full w-full object-contain object-left" /></span> : <img src={featureSettings.site_logo_url?.startsWith("/api/site-media/") ? API_BASE + featureSettings.site_logo_url : defaultLogo} alt={featureSettings.site_name||"Bazunk"} data-theme-edit="site_logo_url" decoding="async" className="h-7 sm:h-9 md:h-12 xl:h-14 w-auto object-contain" />}
             </Link>
-            {!social && visibleHref("/social") && (
-              <Link href="/social" className="inline-flex min-h-10 shrink-0 items-center rounded-lg px-2 text-sm font-bold text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-orange-400"
-                data-testid="link-top-social">
-                Social
-              </Link>
-            )}
             <Link
               href="/"
               aria-label="Home"
@@ -374,6 +369,8 @@ export function Navbar({ watchlistCount, social = false }: { watchlistCount?: nu
                 <Link
                   key={href}
                   href={href}
+                  data-testid={href === "/social" ? "link-top-social" : undefined}
+                  aria-current={active ? "page" : undefined}
                   className={`px-2.5 py-1.5 rounded-full transition-colors whitespace-nowrap flex items-center gap-1 ${
                     live
                       ? `text-red-600 font-semibold ${active ? "bg-red-100" : "bg-red-50 hover:bg-red-100"}`
@@ -590,6 +587,11 @@ export function Navbar({ watchlistCount, social = false }: { watchlistCount?: nu
               </>
             )}
 
+            {!social && visibleHref("/social") && (
+              <Link href="/social" className="inline-flex min-h-10 shrink-0 items-center rounded-lg px-2 text-sm font-bold text-white hover:bg-white/10 xl:hidden">
+                Social
+              </Link>
+            )}
             {/* Mobile hamburger */}
             <button
               onClick={() => setMobileOpen(true)}
