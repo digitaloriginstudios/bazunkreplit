@@ -4,6 +4,7 @@ export type ShortPlayback = {
   player: string;
   thumbnail: string;
   manifest: string;
+  mp4?: string;
   captionVtt: string | null;
   expiresAt: number;
 };
@@ -32,7 +33,7 @@ export function ShortPlayer({
   }, [media.captionVtt]);
   useEffect(() => {
     const node = video.current;
-    if (!node || fallback) return;
+    if (!node || fallback || media.mp4) return;
     if (node.canPlayType("application/vnd.apple.mpegurl")) {
       node.src = media.manifest;
       return;
@@ -61,9 +62,9 @@ export function ShortPlayer({
       disposed = true;
       destroy?.();
     };
-  }, [media.manifest, fallback]);
+  }, [media.manifest, media.mp4, fallback]);
 
-  return fallback ? (
+  return fallback && !media.mp4 ? (
     <iframe
       className="aspect-[9/16] max-h-[62dvh] w-full rounded-lg bg-black"
       src={media.player}
@@ -80,7 +81,8 @@ export function ShortPlayer({
       preload="metadata"
       crossOrigin="anonymous"
       poster={media.thumbnail}
-      onError={() => setFallback(true)}
+      src={media.mp4}
+      onError={() => { if (!media.mp4) setFallback(true); }}
       onPlay={onPlay}
       onEnded={onEnded}
     >

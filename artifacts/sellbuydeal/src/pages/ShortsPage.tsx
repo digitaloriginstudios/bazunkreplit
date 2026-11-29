@@ -93,10 +93,11 @@ async function checkVideo(file: File) {
   }
 }
 
-function transferVideo(url: string, file: File, onProgress: (percent: number) => void) {
+function transferVideo(url: string, file: File, onProgress: (percent: number) => void, method: "POST" | "PUT" = "POST", headers?: Record<string, string>) {
   return new Promise<void>((resolve, reject) => {
     const request = new XMLHttpRequest();
-    request.open("POST", url);
+    request.open(method, url);
+    for (const [name, value] of Object.entries(headers ?? {})) request.setRequestHeader(name, value);
     request.timeout = 300_000;
     request.upload.onprogress = (event) => {
       if (event.lengthComputable) onProgress(Math.round(event.loaded / event.total * 100));
@@ -105,9 +106,13 @@ function transferVideo(url: string, file: File, onProgress: (percent: number) =>
       ? resolve() : reject(new Error("The video upload failed. Try uploading the file again."));
     request.onerror = () => reject(new Error("The video could not be uploaded. Check your connection and try again."));
     request.ontimeout = () => reject(new DOMException("The upload timed out.", "TimeoutError"));
-    const body = new FormData();
-    body.set("file", file);
-    request.send(body);
+    if (method === "PUT") {
+      request.send(file);
+    } else {
+      const body = new FormData();
+      body.set("file", file);
+      request.send(body);
+    }
   });
 }
 
@@ -127,6 +132,14 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
   const [progress, setProgress] = useState<number | null>(null);
   const videoInput = useRef<HTMLInputElement>(null);
   const uploading = useRef(false);
+  const [limits, setLimits] = useState({ maxBytes: 100_000_000, mp4Only: false });
+  useEffect(() => {
+    const controller = new AbortController();
+    void request<typeof limits>("shorts/upload-config", { signal: controller.signal })
+      .then((config) => { if (!controller.signal.aborted) setLimits(config); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [request]);
   const detailsReady = Boolean(caption.trim()) && (kind !== "unboxing" || Boolean(order));
 
   useEffect(() => {
@@ -169,11 +182,17 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
     let uploadId: string | undefined;
     try {
       setUploadStatus("Checking video…");
+      if (file.size > limits.maxBytes)
+        throw new Error(`Choose a video no larger than ${limits.maxBytes / 1_000_000} MB.`);
+      if (limits.mp4Only && !/\.mp4$/i.test(file.name))
+        throw new Error("Choose an H.264 MP4 video.");
       await checkVideo(file);
       setUploadStatus("Preparing upload…");
-      const { uploadUrl, id } = await request<{
+      const { uploadUrl, id, uploadMethod, uploadHeaders } = await request<{
         id: string;
         uploadUrl: string;
+        uploadMethod?: "PUT";
+        uploadHeaders?: Record<string, string>;
       }>("shorts/upload", {
         method: "POST",
         signal: AbortSignal.timeout(30_000),
@@ -187,7 +206,7 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
       });
       uploadId = id;
       setUploadStatus("Uploading video…");
-      await transferVideo(uploadUrl, file, setProgress);
+      await transferVideo(uploadUrl, file, setProgress, uploadMethod, uploadHeaders);
       onSaved();
     } catch (err) {
       if (uploadId)
@@ -332,8 +351,8 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
           }}>
           <CloudUpload size={32} aria-hidden="true" />
           <strong>Drag and drop a vertical video</strong>
-          <span>Up to 90 seconds and 100 MB</span>
-          <input hidden ref={videoInput} type="file" accept="video/*" aria-label="Vertical video"
+          <span>{limits.mp4Only ? "H.264 MP4 · " : ""}Up to 90 seconds and {limits.maxBytes / 1_000_000} MB</span>
+          <input hidden ref={videoInput} type="file" accept={limits.mp4Only ? "video/mp4,.mp4" : "video/*"} aria-label="Vertical video"
             onChange={(event) => {
               const file = event.target.files?.[0];
               event.target.value = "";

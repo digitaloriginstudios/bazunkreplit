@@ -1,4 +1,5 @@
-import { screenShort } from "./shortScreening.js";
+import { deleteR2Short, inspectR2Short, r2Selected, r2ShortConfigIssues, r2UploadSeconds } from "./shortR2.js";
+import { screenShort, type ShortScreeningResult } from "./shortScreening.js";
 import { verifiedShort } from "./shortEligibility.js";
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
@@ -16,13 +17,37 @@ import {
 type Pending = {
   id: string;
   stream_uid: string;
+  media_provider: string;
+  media_bytes: number | null;
   caption: string;
   caption_vtt: string | null;
   status: string;
   created_at: Date;
 };
 
+async function processR2(row: Pending) {
+  const expired = Date.now() >= new Date(row.created_at).getTime() + (r2UploadSeconds + 120) * 1000;
+  if (row.status !== "uploading") {
+    if (!expired) return;
+    await deleteR2Short(row.stream_uid);
+    await db.execute(sql`UPDATE social_shorts SET stream_uid = NULL WHERE id = ${row.id}
+      AND stream_uid = ${row.stream_uid} AND status IN ('failed','rejected','removed')`);
+    return;
+  }
+  const result = await inspectR2Short(row.stream_uid, row.media_bytes ?? 0, row.caption);
+  if (result.state === "ready") {
+    await publishShort(row, result.screening);
+  } else if (result.state === "invalid" || expired) {
+    const failure = result.state === "invalid"
+      ? "Use a vertical H.264 MP4 up to 90 seconds and 20 MB."
+      : "The upload link expired.";
+    await db.execute(sql`UPDATE social_shorts SET status = 'failed', failure = ${failure}
+      WHERE id = ${row.id} AND stream_uid = ${row.stream_uid} AND status = 'uploading'`);
+  }
+}
+
 async function processMedia(row: Pending) {
+  if (row.media_provider === "r2") return processR2(row);
   if (row.status !== "uploading") {
     await deleteShortMedia(row.stream_uid);
     await db.execute(sql`UPDATE social_shorts SET stream_uid = NULL
@@ -56,36 +81,45 @@ async function processMedia(row: Pending) {
   } else if (media.readyToStream) {
     if (row.caption_vtt) await uploadShortCaptions(row.stream_uid, row.caption_vtt);
     const screening = await screenShort(row.stream_uid, Number(media.duration), row.caption);
-    const status = screening === "clear" ? "published" : "review";
-    await db.execute(sql`
-      WITH candidate AS (
-        SELECT s.id, NOT owner.banned AND ${verifiedShort} AS eligible
-        FROM social_shorts s JOIN users owner ON owner.id = s.author_id
-        WHERE s.id = ${row.id} AND s.stream_uid = ${row.stream_uid} AND s.status = 'uploading'
-      )
-      UPDATE social_shorts s SET
-        status = CASE WHEN candidate.eligible THEN ${status} ELSE 'failed' END,
-        screening_status = ${screening},
-        failure = CASE WHEN candidate.eligible THEN NULL ELSE 'Video is no longer eligible to publish.' END,
-        published_at = CASE WHEN candidate.eligible AND ${status} = 'published' THEN now() ELSE NULL END,
-        captions_ready = candidate.eligible AND ${row.caption_vtt !== null},
-        caption_vtt = CASE WHEN candidate.eligible THEN s.caption_vtt ELSE NULL END
-      FROM candidate WHERE s.id = candidate.id AND s.status = 'uploading'
-        AND s.stream_uid = ${row.stream_uid}`);
+    await publishShort(row, screening);
   }
+}
+
+async function publishShort(row: Pending, screening: ShortScreeningResult) {
+  const status = screening === "clear" ? "published" : "review";
+  await db.execute(sql`
+    WITH candidate AS (
+      SELECT s.id, NOT owner.banned AND ${verifiedShort} AS eligible
+      FROM social_shorts s JOIN users owner ON owner.id = s.author_id
+      WHERE s.id = ${row.id} AND s.stream_uid = ${row.stream_uid} AND s.status = 'uploading'
+    )
+    UPDATE social_shorts s SET
+      status = CASE WHEN candidate.eligible THEN ${status} ELSE 'failed' END,
+      screening_status = ${screening},
+      failure = CASE WHEN candidate.eligible THEN NULL ELSE 'Video is no longer eligible to publish.' END,
+      published_at = CASE WHEN candidate.eligible AND ${status} = 'published' THEN now() ELSE NULL END,
+      captions_ready = candidate.eligible AND ${row.caption_vtt !== null},
+      caption_vtt = CASE WHEN candidate.eligible THEN s.caption_vtt ELSE NULL END
+    FROM candidate WHERE s.id = candidate.id AND s.status = 'uploading'
+      AND s.stream_uid = ${row.stream_uid}`);
 }
 
 export async function processPendingShorts() {
   await db.execute(sql`UPDATE social_shorts SET status = 'failed', failure = 'Upload or processing expired.', caption_vtt = NULL
     WHERE status = 'uploading' AND created_at < now() - interval '24 hours'`);
+  const streamReady = shortStreamConfigIssues().length === 0;
+  const r2Ready = r2ShortConfigIssues().length === 0;
   const { rows } = await db.execute<Pending>(sql`
     WITH selected AS (
       SELECT id FROM social_shorts WHERE status IN ('uploading','failed','rejected','removed')
-        AND stream_uid IS NOT NULL AND (processing_checked_at IS NULL OR processing_checked_at < now() - interval '45 seconds')
-      ORDER BY processing_checked_at NULLS FIRST, created_at LIMIT 6 FOR UPDATE SKIP LOCKED
+        AND stream_uid IS NOT NULL
+        AND ((media_provider = 'r2' AND ${r2Ready}) OR (media_provider = 'stream' AND ${streamReady}))
+        AND (processing_checked_at IS NULL OR processing_checked_at < now() -
+          CASE WHEN media_provider = 'r2' THEN interval '90 seconds' ELSE interval '45 seconds' END)
+      ORDER BY processing_checked_at NULLS FIRST, created_at LIMIT ${r2Ready ? 2 : 6} FOR UPDATE SKIP LOCKED
     )
     UPDATE social_shorts s SET processing_checked_at = now() FROM selected
-    WHERE s.id = selected.id RETURNING s.id, s.stream_uid, s.caption, s.caption_vtt, s.status, s.created_at
+    WHERE s.id = selected.id RETURNING s.id, s.stream_uid, s.media_provider, s.media_bytes, s.caption, s.caption_vtt, s.status, s.created_at
   `);
   await Promise.all(
     rows.map((row) =>
@@ -97,10 +131,10 @@ export async function processPendingShorts() {
 }
 
 export function startShortProcessing() {
-  const fields = shortStreamConfigIssues();
+  const fields = r2Selected() ? r2ShortConfigIssues() : shortStreamConfigIssues();
   if (fields.length) {
-    logger.warn({ fields }, "Bazunk Shorts Stream configuration is incomplete");
-    return;
+    logger.warn({ fields, provider: r2Selected() ? "r2" : "stream" }, "Bazunk Shorts video configuration is incomplete");
+    if (shortStreamConfigIssues().length && r2ShortConfigIssues().length) return;
   }
   async function tick() {
     try {

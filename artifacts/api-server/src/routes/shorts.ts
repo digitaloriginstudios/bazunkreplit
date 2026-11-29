@@ -1,3 +1,4 @@
+import { r2Selected, r2ShortConfigIssues, r2ShortMaxBytes, r2ShortQuota, reserveR2Short, r2ShortPlayback } from "../lib/shortR2.js";
 import { paidOrder, verifiedShort } from "../lib/shortEligibility.js";
 import { logger } from "../lib/logger.js";
 import { featureEnabled } from "../lib/featureFlags.js";
@@ -151,6 +152,13 @@ shorts.get("/mine", async (req, res) => {
   res.json({ videos: rows });
 });
 
+shorts.get("/upload-config", (_req, res) => {
+  res.set("Cache-Control", "no-store").json({
+    maxBytes: r2Selected() ? r2ShortMaxBytes : 100_000_000,
+    mp4Only: r2Selected(),
+  });
+});
+
 shorts.post("/upload", async (req, res) => {
   const viewer = await profileOwner(req, res);
   if (!viewer) return;
@@ -161,6 +169,8 @@ shorts.post("/upload", async (req, res) => {
       ? req.body.captions.replace(/^\uFEFF/, "")
       : "";
   const size = req.body?.bytes;
+  const useR2 = r2Selected();
+  const maxBytes = useR2 ? r2ShortMaxBytes : 100_000_000;
   const order = kind === "unboxing" ? socialText(req.body?.orderId, 100) : null;
   const ids = productIds(req.body?.productIds ?? [], 0, 5);
   if (
@@ -173,14 +183,14 @@ shorts.post("/upload", async (req, res) => {
       !track.includes(" --> "))) ||
     !Number.isInteger(size) ||
     size < 1 ||
-    size > 100_000_000
+    size > maxBytes || (useR2 && track !== "")
   ) {
     return void res.status(400).json({
       error:
-        "Add a video up to 100 MB and a description. Unboxings require an eligible order.",
+        `Add a video up to ${maxBytes / 1_000_000} MB and a description. Unboxings require an eligible order.`,
     });
   }
-  if (shortStreamConfigIssues().length)
+  if ((useR2 ? r2ShortConfigIssues() : shortStreamConfigIssues()).length)
     return void res.status(503).json({ error: "Shorts video uploads are currently unavailable." });
   const visibility = ids.length ? await categoryVisibility() : sql`TRUE`;
   const id = randomUUID();
@@ -212,9 +222,17 @@ shorts.post("/upload", async (req, res) => {
         AND listings.status = 'active' AND ${visibility} ORDER BY listings.id FOR KEY SHARE`);
       if (products.rows.length !== ids.length) return "products";
     }
+    if (useR2) {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('bazunk-shorts-r2-quota'))`);
+      const { rows: [usage] } = await tx.execute<{ bytes: string }>(sql`
+        SELECT coalesce(sum(media_bytes), 0)::text AS bytes FROM social_shorts
+        WHERE media_provider = 'r2' AND stream_uid IS NOT NULL`);
+      if (Number(usage.bytes) + size > r2ShortQuota) return "quota";
+    }
     const reserved =
-      await tx.execute(sql`INSERT INTO social_shorts(id, author_id, kind, order_id, caption, caption_vtt)
-      VALUES (${id}, ${viewer}, ${kind}, ${order}, ${caption}, ${track || null}) ON CONFLICT DO NOTHING RETURNING id`);
+      await tx.execute(sql`INSERT INTO social_shorts(id, author_id, kind, order_id, caption, caption_vtt, media_provider, stream_uid, media_bytes)
+      VALUES (${id}, ${viewer}, ${kind}, ${order}, ${caption}, ${track || null},
+        ${useR2 ? "r2" : "stream"}, ${useR2 ? id : null}, ${useR2 ? size : null}) ON CONFLICT DO NOTHING RETURNING id`);
     if (!reserved.rows.length) return "duplicate";
     if (ids.length)
       await tx.execute(sql`INSERT INTO social_short_products(short_id, listing_id)
@@ -244,8 +262,14 @@ shorts.post("/upload", async (req, res) => {
     return void res
       .status(400)
       .json({ error: "One or more tagged products are unavailable." });
+  if (result === "quota")
+    return void res.status(503).json({ error: "Shorts storage is currently full." });
   let uid: string | undefined;
   try {
+    if (useR2) {
+      res.status(201).json({ id, ...(await reserveR2Short(id, size)) });
+      return;
+    }
     const upload = await createShortUpload();
     uid = upload.uid;
     await db.execute(
@@ -256,10 +280,10 @@ shorts.post("/upload", async (req, res) => {
     const details = error instanceof ShortStreamError
       ? { reason: error.reason, status: error.status, providerCodes: error.providerCodes }
       : { reason: error instanceof Error ? error.name : "unknown" };
-    logger.warn(details, "Bazunk Shorts could not reserve a Stream upload");
+    logger.warn(details, "Bazunk Shorts could not reserve a video upload");
     if (uid) await deleteShortMedia(uid).catch(() => {});
     await db.execute(
-      sql`DELETE FROM social_shorts WHERE id = ${id} AND stream_uid IS NULL`,
+      sql`DELETE FROM social_shorts WHERE id = ${id} AND (stream_uid IS NULL OR media_provider = 'r2')`,
     );
     providerUnavailable(res);
   }
@@ -282,12 +306,12 @@ shorts.get("/:id/playback", async (req, res) => {
   if (!socialActivityId.test(req.params.id)) return void res.sendStatus(404);
   const {
     rows: [row],
-  } = await db.execute<{ stream_uid: string; caption_vtt: string | null }>(sql`
-    SELECT s.stream_uid, s.caption_vtt ${visible(viewer)} AND s.id = ${req.params.id}`);
+  } = await db.execute<{ stream_uid: string; media_provider: string; caption_vtt: string | null }>(sql`
+    SELECT s.stream_uid, s.media_provider, s.caption_vtt ${visible(viewer)} AND s.id = ${req.params.id}`);
   if (!row?.stream_uid) return void res.sendStatus(404);
   try {
     res.json({
-      ...(await shortPlayback(row.stream_uid)),
+      ...(await (row.media_provider === "r2" ? r2ShortPlayback(row.stream_uid) : shortPlayback(row.stream_uid))),
       captionVtt: row.caption_vtt,
     });
   } catch {
@@ -448,12 +472,12 @@ admin.get("/:id/playback", async (req, res) => {
   if (!socialActivityId.test(req.params.id)) return void res.sendStatus(404);
   const {
     rows: [row],
-  } = await db.execute<{ stream_uid: string; caption_vtt: string | null }>(sql`
-    SELECT stream_uid, caption_vtt FROM social_shorts WHERE id = ${req.params.id} AND status IN ('review','published')`);
+  } = await db.execute<{ stream_uid: string; media_provider: string; caption_vtt: string | null }>(sql`
+    SELECT stream_uid, media_provider, caption_vtt FROM social_shorts WHERE id = ${req.params.id} AND status IN ('review','published')`);
   if (!row?.stream_uid) return void res.sendStatus(404);
   try {
     res.json({
-      ...(await shortPlayback(row.stream_uid)),
+      ...(await (row.media_provider === "r2" ? r2ShortPlayback(row.stream_uid) : shortPlayback(row.stream_uid))),
       captionVtt: row.caption_vtt,
     });
   } catch {
