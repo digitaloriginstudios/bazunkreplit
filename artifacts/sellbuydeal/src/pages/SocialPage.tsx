@@ -252,6 +252,7 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
           </details>
           <details className="social-card social-profile-card">
             <summary className="cursor-pointer text-xl font-bold">Activity and personal data</summary>
+            <SocialActivityHistory />
             <p className="my-3">Download your Social profile, posts, comments, likes, saves and account relationships.</p>
             <button type="button" className="social-button social-primary" onClick={async () => {
               try {
@@ -352,4 +353,31 @@ export function SocialPage() {
       </main>
     </>
   );
+}
+
+function SocialActivityHistory() {
+  const { getToken } = useAuth();
+  const [activity, setActivity] = useState<{posts: {id:string;body:string;createdAt:string}[];comments:{id:string;postId:string;body:string}[]} | null>(null);
+  const [status, setStatus] = useState("");
+  return <div className="my-3 space-y-3">
+    <button type="button" className="social-button" onClick={async () => {
+      setStatus("Loading activity…");
+      try {
+        const token = await getToken();
+        if (!token) throw new Error("Sign in again.");
+        const response = await fetch(socialApiUrl("account/activity"), {headers:{Authorization:`Bearer ${token}`}});
+        if (!response.ok) throw new Error("Unable to load activity.");
+        setActivity(await response.json()); setStatus("");
+      } catch (e) {setStatus(e instanceof Error ? e.message : "Unable to load activity.");}
+    }}>View recent activity</button>
+    <p role="status">{status}</p>
+    {activity && <div className="space-y-3">
+      <h3 className="font-bold">Recent posts</h3>
+      {activity.posts.length === 0 && <p>No posts yet.</p>}
+      {activity.posts.map(p => <div key={p.id} className="rounded border p-2 break-words"><p>{p.body}</p><time>{new Date(p.createdAt).toLocaleString()}</time></div>)}
+      <h3 className="font-bold">Recent comments</h3>
+      {activity.comments.length === 0 && <p>No comments yet.</p>}
+      {activity.comments.map(c => <div key={c.id} className="rounded border p-2 break-words"><p>{c.body}</p><Link href={`/social?post=${c.postId}`}>View post</Link></div>)}
+    </div>}
+  </div>;
 }
