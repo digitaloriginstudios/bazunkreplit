@@ -1,5 +1,5 @@
 import "@/components/social-storefront.css";
-import { Clapperboard, CloudUpload } from "lucide-react";
+import { Clapperboard, CloudUpload, UserRound, ListFilter, ShieldCheck, Bell, SlidersHorizontal, Video, ShoppingBag, History, Languages, ChevronDown, MessageCircle } from "lucide-react";
 import { SocialTrending } from "@/components/SocialMarketplace";
 import { socialApiUrl } from "@/lib/socialApi";
 import { SocialNavigation } from "@/components/SocialNavigation";
@@ -141,7 +141,7 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
         />
       )}
       {(!ready || !hasProfile || !!section) && <details name="bazunk-social-settings" open id="social-profile" className="social-card social-profile-card">
-        <summary className="cursor-pointer text-xl font-bold">{hasProfile ? "Profile and identity" : "Set up your Social profile"}</summary>
+        <summary className="flex cursor-pointer list-none items-center gap-3 text-lg font-bold [&::-webkit-details-marker]:hidden"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-blue-100 text-blue-700"><UserRound size={21} aria-hidden="true" /></span><span className="flex-1">{hasProfile ? "Profile and identity" : "Set up your Social profile"}</span><ChevronDown size={18} aria-hidden="true" className="text-muted-foreground" /></summary>
         {ready && !hasProfile && <p>Choose the username and display name other members will see on your posts and videos.</p>}
         <div className="mt-4">
           {error && (
@@ -222,7 +222,7 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
       {ready && hasProfile && section && (
         <>
           <details name="bazunk-social-settings" className="social-card social-profile-card">
-            <summary className="cursor-pointer text-xl font-bold">Feed preferences</summary>
+            <summary className="flex cursor-pointer list-none items-center gap-3 text-lg font-bold [&::-webkit-details-marker]:hidden"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-cyan-100 text-cyan-700"><ListFilter size={21} aria-hidden="true" /></span><span className="flex-1">Feed preferences</span><ChevronDown size={18} aria-hidden="true" className="text-muted-foreground" /></summary>
             {feedEnabled ? <form className="mt-4 space-y-3" onSubmit={(event) => savePreference(event, "defaultFeed")}>
               <label className="block">Default feed
                 <select name="defaultFeed" className={fieldClass} defaultValue={profile.defaultFeed ?? "latest"} disabled={saving}>
@@ -235,7 +235,7 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
             </form> : <p>The Social feed is currently unavailable.</p>}
           </details>
           <details name="bazunk-social-settings" className="social-card social-profile-card">
-            <summary className="cursor-pointer text-xl font-bold">Shorts and videos</summary>
+            <summary className="flex cursor-pointer list-none items-center gap-3 text-lg font-bold [&::-webkit-details-marker]:hidden"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-orange-100 text-orange-700"><Clapperboard size={21} aria-hidden="true" /></span><span className="flex-1">Shorts and videos</span><ChevronDown size={18} aria-hidden="true" className="text-muted-foreground" /></summary>
             {shortsEnabled ? <form className="mt-4 space-y-3" onSubmit={(event) => savePreference(event, "defaultShorts")}>
               <label className="block">Default Shorts view
                 <select name="defaultShorts" className={fieldClass} defaultValue={profile.defaultShorts ?? "shorts"} disabled={saving}>
@@ -247,18 +247,19 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
             </form> : <p>Shorts is currently unavailable.</p>}
           </details>
           <details name="bazunk-social-settings" className="social-card social-profile-card">
-            <summary className="cursor-pointer text-xl font-bold">Privacy and safety</summary>
+            <summary className="flex cursor-pointer list-none items-center gap-3 text-lg font-bold [&::-webkit-details-marker]:hidden"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-100 text-emerald-700"><ShieldCheck size={21} aria-hidden="true" /></span><span className="flex-1">Privacy and safety</span><ChevronDown size={18} aria-hidden="true" className="text-muted-foreground" /></summary>
             <SocialAccountFields kind="privacy" />
             <p className="my-3">Find an account to block it, or manage your blocked accounts.</p>
             <SocialPeople showBlockedAccounts hasProfile={hasProfile} onRelationshipChange={() => setRelationshipVersion((version) => version + 1)} />
           </details>
-          <details name="bazunk-social-settings" className="social-card social-profile-card"><summary className="cursor-pointer text-xl font-bold">Notification preferences</summary><SocialAccountFields kind="notifications" /></details>
-          <details name="bazunk-social-settings" className="social-card social-profile-card"><summary className="cursor-pointer text-xl font-bold">Personalised content filtering</summary><SocialAccountFields kind="content" /></details>
-          <details name="bazunk-social-settings" className="social-card social-profile-card"><summary className="cursor-pointer text-xl font-bold">Advanced video controls</summary><SocialAccountFields kind="video" /></details>
-          <details name="bazunk-social-settings" className="social-card social-profile-card"><summary className="cursor-pointer text-xl font-bold">Social shopping preferences</summary><SocialAccountFields kind="shopping" /></details>
+          <details name="bazunk-social-settings" className="social-card social-profile-card"><summary className="flex cursor-pointer list-none items-center gap-3 text-lg font-bold [&::-webkit-details-marker]:hidden"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-700"><Bell size={21} aria-hidden="true" /></span><span className="flex-1">Notification preferences</span><ChevronDown size={18} aria-hidden="true" className="text-muted-foreground" /></summary><SocialAccountFields kind="notifications" /></details>
+          <details name="bazunk-social-settings" className="social-card social-profile-card"><summary className="flex cursor-pointer list-none items-center gap-3 text-lg font-bold [&::-webkit-details-marker]:hidden"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-blue-100 text-blue-700"><SlidersHorizontal size={21} aria-hidden="true" /></span><span className="flex-1">Personalised content filtering</span><ChevronDown size={18} aria-hidden="true" className="text-muted-foreground" /></summary><SocialAccountFields kind="content" /></details>
+          <details name="bazunk-social-settings" className="social-card social-profile-card"><summary className="flex cursor-pointer list-none items-center gap-3 text-lg font-bold [&::-webkit-details-marker]:hidden"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-rose-100 text-rose-700"><Video size={21} aria-hidden="true" /></span><span className="flex-1">Advanced video controls</span><ChevronDown size={18} aria-hidden="true" className="text-muted-foreground" /></summary><SocialAccountFields kind="video" /></details>
+          <details name="bazunk-social-settings" className="social-card social-profile-card"><summary className="flex cursor-pointer list-none items-center gap-3 text-lg font-bold [&::-webkit-details-marker]:hidden"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-orange-100 text-orange-700"><ShoppingBag size={21} aria-hidden="true" /></span><span className="flex-1">Social shopping preferences</span><ChevronDown size={18} aria-hidden="true" className="text-muted-foreground" /></summary><SocialAccountFields kind="shopping" /></details>
+          <details name="bazunk-social-settings" className="social-card social-profile-card"><summary className="flex cursor-pointer list-none items-center gap-3 text-lg font-bold"><span className="grid h-10 w-10 place-items-center rounded-xl bg-blue-100 text-blue-700"><MessageCircle size={21} aria-hidden="true" /></span><span className="flex-1">Messaging and comments</span><ChevronDown size={18} aria-hidden="true" /></summary><SocialAccountFields kind="comments" /></details>
           <SocialTranslationSettings />
           <details name="bazunk-social-settings" className="social-card social-profile-card">
-            <summary className="cursor-pointer text-xl font-bold">Activity and personal data</summary>
+            <summary className="flex cursor-pointer list-none items-center gap-3 text-lg font-bold [&::-webkit-details-marker]:hidden"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-teal-100 text-teal-700"><History size={21} aria-hidden="true" /></span><span className="flex-1">Activity and personal data</span><ChevronDown size={18} aria-hidden="true" className="text-muted-foreground" /></summary>
             <SocialActivityHistory />
             <p className="my-3">Download your Social profile, posts, comments, likes, saves and account relationships.</p>
             <button type="button" className="social-button social-primary" onClick={async () => {
@@ -409,7 +410,7 @@ function SocialTranslationSettings() {
     return () => {active = false;};
   }, [getToken]);
   return <details name="bazunk-social-settings" className="social-card social-profile-card">
-    <summary className="cursor-pointer text-xl font-bold">Language and translation</summary>
+    <summary className="flex cursor-pointer list-none items-center gap-3 text-lg font-bold [&::-webkit-details-marker]:hidden"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-cyan-100 text-cyan-700"><Languages size={21} aria-hidden="true" /></span><span className="flex-1">Language and translation</span><ChevronDown size={18} aria-hidden="true" className="text-muted-foreground" /></summary>
     <form className="mt-3 space-y-3" onSubmit={async e => {
       e.preventDefault();setStatus("Saving…");
       try {
@@ -432,9 +433,9 @@ function SocialTranslationSettings() {
   </details>;
 }
 
-function SocialAccountFields({kind}:{kind:"profile"|"privacy"|"notifications"|"content"|"video"|"shopping"}) {
+function SocialAccountFields({kind}:{kind:"profile"|"privacy"|"notifications"|"content"|"video"|"shopping"|"comments"}) {
   const {getToken}=useAuth();
-  const fields = kind==="profile" ? [["avatarUrl","Profile picture HTTPS URL"],["bannerUrl","Banner HTTPS URL"],["location","Location"],["website","Website HTTPS URL"]] : kind==="privacy" ? [["hideBio","Hide biography"],["hideLocation","Hide location"],["hideWebsite","Hide website"]] : kind==="content" ? [["hideProductPosts","Hide product posts"],["hideTextPosts","Hide posts without products"],["mutedKeywords","Muted keywords (comma separated)"]] : kind==="video" ? [["videoAutoplay","Autoplay videos"],["videoMuted","Start muted"],["videoLoop","Loop videos"],["videoDataSaver","Data saver"]] : kind==="shopping" ? [["shoppingInterests","Shopping interests (comma separated)"],["shoppingFreeDelivery","Prefer free delivery"],["shoppingEco","Prefer eco-friendly products"],["shoppingVerified","Prefer verified sellers"]] : [["notifyFollows","New followers"],["notifyComments","Comments"],["notifyLikes","Likes"],["notifyMentions","Mentions"]];
+  const fields = kind==="profile" ? [["avatarUrl","Profile picture HTTPS URL"],["bannerUrl","Banner HTTPS URL"],["location","Location"],["website","Website HTTPS URL"]] : kind==="privacy" ? [["hideBio","Hide biography"],["hideLocation","Hide location"],["hideWebsite","Hide website"]] : kind==="content" ? [["hideProductPosts","Hide product posts"],["hideTextPosts","Hide posts without products"],["mutedKeywords","Muted keywords (comma separated)"]] : kind==="video" ? [["videoAutoplay","Autoplay videos"],["videoMuted","Start muted"],["videoLoop","Loop videos"],["videoDataSaver","Data saver"]] : kind==="shopping" ? [["shoppingInterests","Shopping interests (comma separated)"],["shoppingFreeDelivery","Prefer free delivery"],["shoppingEco","Prefer eco-friendly products"],["shoppingVerified","Prefer verified sellers"]] : kind==="comments" ? [["disableComments","Disable new comments on my posts"]] : [["notifyFollows","New followers"],["notifyComments","Comments"],["notifyLikes","Likes"],["notifyMentions","Mentions"]];
   const [values,setValues]=useState<Record<string,string|boolean>>({});
   const [ready,setReady]=useState(false);
   const [busy,setBusy]=useState(false);
