@@ -14,8 +14,10 @@ type Person = {
 export function SocialPeople({
   hasProfile,
   onRelationshipChange,
+  showBlockedAccounts = false,
 }: {
   hasProfile: boolean;
+  showBlockedAccounts?: boolean;
   onRelationshipChange: () => void;
 }) {
   const { getToken } = useAuth();
@@ -200,7 +202,7 @@ export function SocialPeople({
           )}
         </article>
       )}
-      {blocking && hasProfile && (
+      {showBlockedAccounts && blocking && hasProfile && (
         <div className="space-y-2 border-t pt-4">
           <button
             className={button}
