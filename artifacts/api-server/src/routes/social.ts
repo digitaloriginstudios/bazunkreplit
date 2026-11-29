@@ -319,7 +319,7 @@ router.patch("/social/account/translation", async (req, res) => {
   if (!rows[0]) return void res.status(403).json({error:"Create a Social profile first."});
   res.json(rows[0]);
 });
-const socialSettingsDefaults = { location: "", website: "", avatarUrl: "", bannerUrl: "", hideBio: false, hideLocation: false, hideWebsite: false, notifyFollows: true, notifyComments: true, notifyLikes: true, notifyMentions: true };
+const socialSettingsDefaults = { location: "", website: "", avatarUrl: "", bannerUrl: "", hideBio: false, hideLocation: false, hideWebsite: false, notifyFollows: true, notifyComments: true, notifyLikes: true, notifyMentions: true, hideProductPosts: false, hideTextPosts: false, mutedKeywords: "", videoAutoplay: true, videoMuted: true, videoLoop: true, videoDataSaver: false, shoppingInterests: "", shoppingFreeDelivery: false, shoppingEco: false, shoppingVerified: false };
 router.get("/social/account/settings", async (req,res) => {
  const id=await profileOwner(req,res); if(!id)return;
  const {rows}=await db.execute(sql`SELECT account_settings FROM social_profiles WHERE user_id=${id}`);
@@ -334,7 +334,7 @@ router.patch("/social/account/settings", async (req,res) => {
   const initial=socialSettingsDefaults[key as keyof typeof socialSettingsDefaults];
   if(typeof initial==="boolean"){if(typeof value!=="boolean")return void res.status(400).json({error:"Invalid preference."});patch[key]=value;}
   else {if(typeof value!=="string" || value.length>(key==="location"?100:2048))return void res.status(400).json({error:"Invalid profile detail."});
-   if(key!=="location" && value.trim()){try{const url=new URL(value.trim());if(url.protocol!=="https:"||url.username||url.password)throw Error();}catch{return void res.status(400).json({error:"Use a valid HTTPS link."});}}
+   if(["website","avatarUrl","bannerUrl"].includes(key) && value.trim()){try{const url=new URL(value.trim());if(url.protocol!=="https:"||url.username||url.password)throw Error();}catch{return void res.status(400).json({error:"Use a valid HTTPS link."});}}
    patch[key]=value.trim();}
  }
  const {rows}=await db.execute(sql`UPDATE social_profiles SET account_settings=account_settings || ${JSON.stringify(patch)}::jsonb WHERE user_id=${id} RETURNING account_settings`);
