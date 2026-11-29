@@ -2,7 +2,7 @@
 
 Open **Content → Social operations** in Bazunk admin. The overview shows open profile and video reports, uploads, recent plays, placements and feature-flag status. It links to existing account, video, placement and commission tools. The Content tab lists Social content by type and creator username. Public collections appear in the inventory; private collections and wishlists remain private.
 
-Use Social rollout to change individual flags. The form shows the connected environment, requires a reason, and uses the audited feature-toggle API. History and rollback are available in Feature Toggles.
+Use the switches in Social rollout to change individual flags. **Turn all on** and **Turn all off** apply every Social flag in one transaction in the displayed environment. Each changed flag gets an audit entry. History and rollback are available in Feature Toggles.
 
 - **Profile reports** — review the allegation and use Account moderation for account actions. Record a review note to close the report without changing marketplace access.
 - **Copyright** — the public form at `/legal/social-copyright` issues a reference and asks for a content link, claimant details and confirmation of authority. Review the complaint, use the appropriate moderation or rights-holder process, then record the outcome. Recording the outcome does not remove the content or contact the claimant.

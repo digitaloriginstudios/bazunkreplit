@@ -1,7 +1,7 @@
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
-import { FEATURE_DEFINITIONS, resolveFeatureValue } from "../lib/featureFlags.js";
+import { FEATURE_DEFINITIONS, SOCIAL_FEATURES, resolveFeatureValue } from "../lib/featureFlags.js";
 const router=Router();
 const ENV=process.env.RENDER_SERVICE_ID==="srv-db732i2d0e5s73asr0kg" ? "staging":
  ["srv-davd6f3bc2fs73ce9ohg","srv-dbtl3vtbedkc7386nep0"].includes(process.env.RENDER_SERVICE_ID ?? "") ? "production" :
@@ -18,7 +18,9 @@ async function ensureHistory(){
  ON feature_toggle_changes(environment,created_at DESC,id DESC)`);
 }
 function definition(key:string){return FEATURE_DEFINITIONS.find(x=>x[0]===key);}
-function context(req:any){return String(req.admin?.email||req.user?.email||"Authenticated Bazunk admin").slice(0,300);}
+function context(req: Request & { admin?: { email?: string }; user?: { email?: string } }) {
+ return String(req.admin?.email || req.user?.email || "Authenticated Bazunk admin").slice(0,300);
+}
 router.get("/admin/feature-flags",async (_req,res)=>{
  try{
   const rows=await db.execute(sql`SELECT key,value FROM site_settings WHERE key LIKE 'feature_%'`);
@@ -63,12 +65,95 @@ router.get("/admin/feature-toggles/history",async(req,res)=>{
   res.json({environment:ENV,changes,limit:100,legacyReadOnly:true});
  }catch{res.status(503).json({error:"Feature history is currently unavailable"});}
 });
-async function change(req:any,res:any,isRollback:boolean){
+function validateEnvironment(req: Request, res: Response) {
+ if(ENV==="legacy"||ENV==="unknown"){res.status(403).json({error:"Feature changes are disabled for an unverified or legacy service"});return false;}
+ if(req.body?.environment!==ENV){res.status(409).json({error:`Environment mismatch: connected to ${ENV}. Refresh the page before changing a toggle.`});return false;}
+ return true;
+}
+
+type ToggleTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function recordChange(tx: ToggleTransaction, req: Request, key: string, before: boolean, enabled: boolean, reason: string, sourceId: number | null) {
+ await tx.execute(sql`INSERT INTO site_settings(key,value,updated_at) VALUES(${"feature_"+key},${String(enabled)},NOW())
+  ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()`);
+ const identity=(await tx.execute<{ value: string }>(sql`SELECT value FROM site_settings WHERE key='admin_email' LIMIT 1`)).rows[0];
+ const actor=String(identity?.value||process.env.ADMIN_EMAIL||context(req)).slice(0,320);
+ const changed=await tx.execute(sql`INSERT INTO feature_toggle_changes
+  (feature_key,environment,previous_enabled,new_enabled,reason,source_change_id,actor)
+  VALUES(${key},${ENV},${before},${enabled},${reason},${sourceId},${actor})
+  RETURNING id,created_at`);
+ return changed.rows[0];
+}
+
+async function lockToggle(tx: ToggleTransaction, key: string) {
+ await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${"feature-toggle:"+ENV+":"+key}))`);
+}
+
+const socialKeys = SOCIAL_FEATURES.map(([key]) => key).sort();
+const socialSettings = sql.join(socialKeys.map((key) => sql`${"feature_"+key}`), sql`, `);
+
+async function getSocialFlags(connection: Pick<typeof db, "execute">) {
+ const { rows } = await connection.execute<{key:string;value:string}>(
+  sql`SELECT key,value FROM site_settings WHERE key IN (${socialSettings})`,
+ );
+ const values = new Map(rows.map(({key,value}) => [key,value]));
+ return SOCIAL_FEATURES.map(([key,label]) => ({
+  key,label,enabled:resolveFeatureValue(key,values.get("feature_"+key)),
+ }));
+}
+
+router.get("/admin/social-rollout", async (_req,res) => {
+ try {
+  const flags = await getSocialFlags(db);
+  res.setHeader("Cache-Control","private,no-store");
+  res.json({environment:ENV,readOnly:ENV==="legacy"||ENV==="unknown",flags});
+ } catch {
+  res.status(503).json({error:"Social rollout settings are unavailable."});
+ }
+});
+
+router.patch("/admin/social-rollout", async (req,res) => {
+ if (!validateEnvironment(req,res)) return;
+ const { key, enabled, expected } = req.body;
+ const keys = key === "all" ? socialKeys : socialKeys.filter((flag) => flag === key);
+ if (!keys.length || typeof enabled !== "boolean" || !expected || typeof expected !== "object" ||
+  !keys.every((flag) => Object.hasOwn(expected,flag) && typeof expected[flag] === "boolean")) {
+  res.status(400).json({error:"Choose a Social switch and supply its current state."});
+  return;
+ }
+ try {
+  await ensureHistory();
+  const result = await db.transaction(async (tx) => {
+   for (const flag of keys) await lockToggle(tx,flag);
+   const flags = await getSocialFlags(tx);
+   const selected = flags.filter((flag) => key === "all" || flag.key === key);
+   if (selected.some((flag) => flag.enabled !== expected[flag.key])) {
+    return {flags,error:"Social settings changed in another session. Check the updated switches and try again."};
+   }
+   const reason = key === "all"
+    ? `Social Operations: turned all Social features ${enabled ? "on" : "off"}`
+    : `Social Operations: turned ${selected[0].label} ${enabled ? "on" : "off"}`;
+   for (const flag of selected) {
+    if (flag.enabled !== enabled) {
+     await recordChange(tx,req,flag.key,flag.enabled,enabled,reason,null);
+     flag.enabled = enabled;
+    }
+   }
+   return {flags};
+  });
+  res.setHeader("Cache-Control","private,no-store");
+  res.status(result.error ? 409 : 200).json(result);
+ } catch (error) {
+  console.error("Social rollout change failed",error);
+  res.status(503).json({error:"Could not save Social settings. Try again."});
+ }
+});
+
+async function change(req:Request,res:Response,isRollback:boolean){
  const key=String(req.params.key||"");
  if(!definition(key)){res.status(404).json({error:"Unknown feature"});return;}
+ if(!validateEnvironment(req,res))return;
  const body=req.body||{};
- if(ENV==="legacy"||ENV==="unknown"){res.status(403).json({error:"Feature changes are disabled for an unverified or legacy service"});return;}
- if(body.environment!==ENV){res.status(409).json({error:`Environment mismatch: connected to ${ENV}. Refresh the page before changing a toggle.`});return;}
  if(typeof body.expectedEnabled!=="boolean"){res.status(400).json({error:"Expected current state is required to prevent stale updates"});return;}
  const reason=String(body.reason||"").trim();
  if(reason.length<8||reason.length>500){res.status(400).json({error:"Explain the change in 8–500 characters"});return;}
@@ -78,7 +163,7 @@ async function change(req:any,res:any,isRollback:boolean){
  try{
   await ensureHistory();
   const result=await db.transaction(async(tx)=>{
-   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${"feature-toggle:"+ENV+":"+key}))`);
+   await lockToggle(tx,key);
    const row=(await tx.execute(sql`SELECT value FROM site_settings WHERE key=${"feature_"+key} LIMIT 1`)).rows[0] as any;
    const before=resolveFeatureValue(key,row?.value);
    if(before!==body.expectedEnabled)return {conflict:true,current:before};
@@ -90,15 +175,8 @@ async function change(req:any,res:any,isRollback:boolean){
     enabled=historical.previous_enabled;
    }
    if(before===enabled)return {noop:true,current:before};
-   await tx.execute(sql`INSERT INTO site_settings(key,value) VALUES(${"feature_"+key},${enabled?"true":"false"})
-     ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`);
-   const identity=(await tx.execute(sql`SELECT value FROM site_settings WHERE key='admin_email' LIMIT 1`)).rows[0] as any;
-   const actor=String(identity?.value||process.env.ADMIN_EMAIL||context(req)).slice(0,320);
-   const changed=await tx.execute(sql`INSERT INTO feature_toggle_changes
-    (feature_key,environment,previous_enabled,new_enabled,reason,source_change_id,actor)
-    VALUES(${key},${ENV},${before},${enabled},${reason},${isRollback?sourceId:null},${actor})
-    RETURNING id,created_at`);
-   return {ok:true,key,enabled,environment:ENV,change:changed.rows[0]};
+   const changed=await recordChange(tx,req,key,before,enabled,reason,isRollback?sourceId:null);
+   return {ok:true,key,enabled,environment:ENV,change:changed};
   });
   if("conflict" in result){res.status(409).json({error:"Feature changed since this page loaded; refresh",enabled:result.current});return;}
   if("missing" in result){res.status(404).json({error:"Historical change not found"});return;}

@@ -20,7 +20,6 @@ type Overview = {
     weeklyPlays: number;
     activePlacements: number;
   };
-  flags: { key: string; label: string; enabled: boolean }[];
 };
 type Usage = {
   observedAt: string;
@@ -203,6 +202,7 @@ function OpsOverview({ request }: { request: Request }) {
   const { data, error, busy } = useLoaded<Overview>(request, "");
   return (
     <section className="space-y-4">
+      <SocialRolloutControls />
       <LoadState error={error} busy={busy} />
       {data && (
         <>
@@ -245,7 +245,6 @@ function OpsOverview({ request }: { request: Request }) {
               </Link>
             </div>
           </section>
-          <SocialRolloutControls flags={data.flags} />
         </>
       )}
     </section>

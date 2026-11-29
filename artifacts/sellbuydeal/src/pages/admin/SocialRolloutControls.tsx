@@ -1,174 +1,128 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "wouter";
+import { Switch } from "@/components/ui/switch";
 import { useAdmin } from "@/context/AdminContext";
-import {
-  activityButton,
-  activityError,
-  activityField,
-} from "@/lib/socialActivity";
+import { activityButton, activityError } from "@/lib/socialActivity";
 
 type Flag = { key: string; label: string; enabled: boolean };
-type Meta = { environment: string; readOnly: boolean; warning?: string };
+type Rollout = { environment: string; readOnly: boolean; flags: Flag[] };
 
-export function SocialRolloutControls({ flags }: { flags: Flag[] }) {
+export function SocialRolloutControls() {
   const { authFetch } = useAdmin();
-  const [meta, setMeta] = useState<Meta | null>(null);
-  const [changes, setChanges] = useState<Record<string, boolean>>({});
-  const [selected, setSelected] = useState<Flag | null>(null);
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [rollout, setRollout] = useState<Rollout | null>(null);
+  const [reload, setReload] = useState(0);
+  const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
-    void authFetch("/api/admin/feature-toggles/meta", {
-      signal: controller.signal,
-    })
+    void authFetch("/api/admin/social-rollout", { signal: controller.signal })
       .then(async (response) => {
-        if (!response.ok)
-          throw new Error("Deployment environment is unavailable.");
-        const data = (await response.json()) as Partial<Meta>;
-        if (
-          typeof data.environment !== "string" ||
-          typeof data.readOnly !== "boolean"
-        )
-          throw new Error("Deployment environment is unavailable.");
-        if (!controller.signal.aborted) setMeta(data as Meta);
+        const data = await response.json().catch(() => null);
+        if (!response.ok || !Array.isArray(data?.flags) || !data.flags.length)
+          throw new Error(data?.error || "Social switches are unavailable.");
+        if (!controller.signal.aborted) setRollout(data);
       })
       .catch((err) => {
         if (!controller.signal.aborted) setError(activityError(err));
       });
     return () => controller.abort();
-  }, [authFetch]);
+  }, [authFetch, reload]);
 
-  async function apply(event: FormEvent) {
-    event.preventDefault();
-    if (!meta || meta.readOnly || !selected || busy) return;
-    setBusy(true);
+  async function apply(key: string, enabled: boolean) {
+    if (!rollout || rollout.readOnly || pending) return;
+    const flags = rollout.flags.filter((flag) => key === "all" || flag.key === key);
+    setPending(key);
     setError("");
     setNotice("");
     try {
-      const response = await authFetch(
-        `/api/admin/feature-flags/${encodeURIComponent(selected.key)}`,
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            environment: meta.environment,
-            expectedEnabled: selected.enabled,
-            enabled: !selected.enabled,
-            reason: reason.trim(),
-          }),
-        },
-      );
+      const response = await authFetch("/api/admin/social-rollout", {
+        method: "PATCH",
+        body: JSON.stringify({
+          key,
+          enabled,
+          environment: rollout.environment,
+          expected: Object.fromEntries(flags.map((flag) => [flag.key, flag.enabled])),
+        }),
+      });
       const result = await response.json().catch(() => null);
-      if (!response.ok)
-        throw new Error(result?.error || "Could not save the feature flag.");
-      setChanges((previous) => ({
-        ...previous,
-        [selected.key]: result.enabled,
-      }));
-      setNotice(
-        `${selected.label} turned ${result.enabled ? "on" : "off"} in ${meta.environment}.`,
-      );
-      setSelected(null);
-      setReason("");
+      if (Array.isArray(result?.flags)) setRollout({ ...rollout, flags: result.flags });
+      if (!response.ok || !Array.isArray(result?.flags))
+        throw new Error(result?.error || "Could not save Social settings. Try again.");
+      window.dispatchEvent(new Event("bazunk-settings-updated"));
+      const label = key === "all" ? "All Social features" : flags[0].label;
+      setNotice(`${label} turned ${enabled ? "on" : "off"} in ${rollout.environment}.`);
     } catch (err) {
       setError(activityError(err));
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   }
 
-  const master = flags.find((flag) => flag.key === "social");
-  const masterEnabled = changes.social ?? master?.enabled;
+  const flags = rollout?.flags ?? [];
+  const count = flags.filter((flag) => flag.enabled).length;
+  const masterEnabled = flags.find((flag) => flag.key === "social")?.enabled;
+  const disabled = rollout?.readOnly || pending !== null;
   return (
-    <section className="space-y-3 rounded-xl border bg-card p-4 text-card-foreground">
+    <section className="space-y-4 rounded-xl border bg-card p-4 text-card-foreground" aria-labelledby="social-rollout-heading">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-bold">Social rollout</h2>
+        <h2 className="font-bold" id="social-rollout-heading">Social rollout</h2>
         <Link className={activityButton} href="/admin/feature-toggles">
           History and rollback
         </Link>
       </div>
-      {meta && (
-        <p className="text-sm">
-          Environment <strong>{meta.environment}</strong>
-          {meta.readOnly ? " · Read-only" : ""}
-        </p>
-      )}
-      {meta?.readOnly && meta.warning && (
-        <p className="text-sm">{meta.warning}</p>
-      )}
-      {master && !masterEnabled && (
-        <p className="text-sm">Bazunk Social is currently off for customers.</p>
-      )}
-      {notice && <p role="status">{notice}</p>}
       {error && <p role="alert">{error}</p>}
-      <ul className="grid gap-2 sm:grid-cols-2">
-        {flags.map((flag) => {
-          const enabled = changes[flag.key] ?? flag.enabled;
-          return (
-            <li
-              key={flag.key}
-              className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border p-2 text-sm"
-            >
-              <span className="min-w-0 break-words">
-                {flag.label} <strong>{enabled ? "On" : "Off"}</strong>
-              </span>
-              <button
-                className={activityButton}
-                disabled={!meta || meta.readOnly || busy}
-                aria-expanded={selected?.key === flag.key}
-                aria-label={`Turn ${flag.label} ${enabled ? "off" : "on"}`}
-                onClick={() => {
-                  setSelected({ ...flag, enabled });
-                  setReason("");
-                  setError("");
-                  setNotice("");
-                }}
-              >
-                Change
+      {!rollout && (
+        error ? (
+          <button type="button" className={activityButton} onClick={() => { setError(""); setReload(reload + 1); }}>
+            Retry loading switches
+          </button>
+        ) : <p role="status">Loading Social switches…</p>
+      )}
+      {rollout && (
+        <>
+          <p className="text-sm">
+            Environment <strong>{rollout.environment}</strong>
+            {rollout.readOnly && " · Read-only"}
+          </p>
+          {rollout.readOnly && <p className="text-sm">Open the active production or staging API to change switches.</p>}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/40 p-3">
+            <div>
+              <h3 className="font-semibold">All Social features</h3>
+              <p className="text-sm">{count} of {flags.length} on</p>
+              {masterEnabled === false && <p className="text-sm">Bazunk Social is off for customers.</p>}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={activityButton} disabled={disabled || count === flags.length} onClick={() => void apply("all", true)}>
+                Turn all on
               </button>
-            </li>
-          );
-        })}
-      </ul>
-      {selected && (
-        <form className="space-y-2 rounded-lg border p-3" onSubmit={apply}>
-          <h3 className="font-semibold">
-            Turn {selected.label} {selected.enabled ? "off" : "on"} in{" "}
-            {meta?.environment}
-          </h3>
-          <label className="block text-sm">
-            Reason
-            <textarea
-              required
-              minLength={8}
-              maxLength={500}
-              className={activityField}
-              disabled={busy}
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-            />
-          </label>
-          <div className="flex gap-2">
-            <button
-              className={activityButton}
-              disabled={busy || reason.trim().length < 8}
-            >
-              {busy ? "Saving…" : "Confirm change"}
-            </button>
-            <button
-              type="button"
-              className={activityButton}
-              disabled={busy}
-              onClick={() => setSelected(null)}
-            >
-              Cancel
-            </button>
+              <button type="button" className={activityButton} disabled={disabled || count === 0} onClick={() => void apply("all", false)}>
+                Turn all off
+              </button>
+            </div>
           </div>
-        </form>
+          <p role="status" className="text-sm">{pending ? "Saving Social settings…" : notice}</p>
+          <ul className="grid gap-2 sm:grid-cols-2">
+            {flags.map((flag) => (
+              <li key={flag.key} className="rounded-lg border text-sm">
+                <label className="flex min-h-12 cursor-pointer items-center justify-between gap-3 px-3 py-2">
+                  <span className="min-w-0 break-words">{flag.label}</span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <span aria-hidden="true" className="min-w-6 text-right font-medium">{flag.enabled ? "On" : "Off"}</span>
+                    <Switch
+                      type="button"
+                      checked={flag.enabled}
+                      disabled={disabled}
+                      aria-label={flag.label}
+                      onCheckedChange={(enabled) => void apply(flag.key, enabled)}
+                    />
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </section>
   );

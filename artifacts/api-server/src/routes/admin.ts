@@ -1306,8 +1306,12 @@ router.post("/admin/design-ai/suggest", async (req, res) => {
 
 router.put("/admin/settings", async (req, res) => {
   try {
-    const updates = req.body as Record<string, string>;
-    if (!updates || typeof updates !== "object" || Array.isArray(updates)) { res.status(400).json({error:"Invalid settings payload"}); return; }
+    const input = req.body as Record<string, string>;
+    if (!input || typeof input !== "object" || Array.isArray(input)) { res.status(400).json({error:"Invalid settings payload"}); return; }
+    // General settings forms can contain a stale copy of the audited Social switches.
+    const updates = Object.fromEntries(
+      Object.entries(input).filter(([key]) => key !== "feature_social" && !key.startsWith("feature_social_")),
+    );
     for (const [key,value] of Object.entries(updates)) {
       if (!/^design_(draft_)?palette_(storefront|admin|dealpilot|mobile)_(light|dark)$/.test(key)) continue;
       if(key.startsWith("design_draft_")&&value==="")continue;

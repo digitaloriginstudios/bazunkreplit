@@ -5,7 +5,7 @@ import { db } from "@workspace/db";
 import { requireAdmin } from "../middlewares/adminAuth.js";
 import { recordAdminAudit } from "../lib/adminAudit.js";
 import {
-  FEATURE_DEFINITIONS,
+  SOCIAL_FEATURES,
   resolveFeatureValue,
 } from "../lib/featureFlags.js";
 import { copyrightContentPath } from "../lib/socialCopyright.js";
@@ -101,9 +101,7 @@ admin.get("/", async (_req, res) => {
     ),
   ]);
   const values = new Map(settings.map((row) => [row.key, row.value]));
-  const flags = FEATURE_DEFINITIONS.filter(
-    ([key]) => key === "social" || key.startsWith("social_"),
-  ).map(([key, label]) => ({
+  const flags = SOCIAL_FEATURES.map(([key, label]) => ({
     key,
     label,
     enabled: resolveFeatureValue(key, values.get(`feature_${key}`)),
