@@ -31,6 +31,7 @@ async function getFrame(thumbnail: string, time: number) {
 }
 
 export async function screenShort(uid: string, duration: number, description: string): Promise<ShortScreeningResult> {
+  if (process.env.BAZUNK_SHORTS_EXTERNAL_MODERATION !== "openai-approved") return "unavailable";
   const apiKey = process.env.OPENAI_API_KEY?.trim();
   if (!apiKey) return "unavailable";
   try {
