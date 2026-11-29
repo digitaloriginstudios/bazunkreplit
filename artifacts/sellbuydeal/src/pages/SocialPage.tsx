@@ -250,7 +250,7 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
             <summary className="cursor-pointer text-xl font-bold">Privacy and safety</summary>
             <SocialAccountFields kind="privacy" />
             <p className="my-3">Find an account to block it, or manage your blocked accounts.</p>
-            <SocialPeople hasProfile={hasProfile} onRelationshipChange={() => setRelationshipVersion((version) => version + 1)} />
+            <SocialPeople showBlockedAccounts hasProfile={hasProfile} onRelationshipChange={() => setRelationshipVersion((version) => version + 1)} />
           </details>
           <details name="bazunk-social-settings" className="social-card social-profile-card"><summary className="cursor-pointer text-xl font-bold">Notification preferences</summary><SocialAccountFields kind="notifications" /></details>
           <details name="bazunk-social-settings" className="social-card social-profile-card"><summary className="cursor-pointer text-xl font-bold">Personalised content filtering</summary><SocialAccountFields kind="content" /></details>
