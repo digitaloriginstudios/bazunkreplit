@@ -214,6 +214,7 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
             </form>
           )}
         </div>
+        {ready && hasProfile && section && <SocialAccountFields kind="profile" />}
       </details>}
       {ready && feedEnabled && !hasProfile && !section && (
         <SocialFeed hasProfile={false} relationshipVersion={relationshipVersion} />
@@ -247,9 +248,11 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
           </details>
           <details name="bazunk-social-settings" className="social-card social-profile-card">
             <summary className="cursor-pointer text-xl font-bold">Privacy and safety</summary>
+            <SocialAccountFields kind="privacy" />
             <p className="my-3">Find an account to block it, or manage your blocked accounts.</p>
             <SocialPeople hasProfile={hasProfile} onRelationshipChange={() => setRelationshipVersion((version) => version + 1)} />
           </details>
+          <details name="bazunk-social-settings" className="social-card social-profile-card"><summary className="cursor-pointer text-xl font-bold">Notification preferences</summary><SocialAccountFields kind="notifications" /></details>
           <SocialTranslationSettings />
           <details name="bazunk-social-settings" className="social-card social-profile-card">
             <summary className="cursor-pointer text-xl font-bold">Activity and personal data</summary>
@@ -424,4 +427,40 @@ function SocialTranslationSettings() {
       <p className="text-sm">Automatic content translation is not yet available.</p>
     </form>
   </details>;
+}
+
+function SocialAccountFields({kind}:{kind:"profile"|"privacy"|"notifications"}) {
+  const {getToken}=useAuth();
+  const fields = kind==="profile" ? [["avatarUrl","Profile picture HTTPS URL"],["bannerUrl","Banner HTTPS URL"],["location","Location"],["website","Website HTTPS URL"]] : kind==="privacy" ? [["hideBio","Hide biography"],["hideLocation","Hide location"],["hideWebsite","Hide website"]] : [["notifyFollows","New followers"],["notifyComments","Comments"],["notifyLikes","Likes"],["notifyMentions","Mentions"]];
+  const [values,setValues]=useState<Record<string,string|boolean>>({});
+  const [ready,setReady]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [status,setStatus]=useState("");
+  useEffect(()=>{
+    let active=true;
+    void (async()=>{try{
+      const token=await getToken();if(!token)throw Error("Sign in again.");
+      const response=await fetch(socialApiUrl("account/settings"),{headers:{Authorization:`Bearer ${token}`}});
+      if(!response.ok)throw Error("Unable to load settings.");
+      const data=await response.json();if(active){setValues(data);setReady(true);}
+    }catch(e){if(active)setStatus(e instanceof Error?e.message:"Unable to load settings.");}})();
+    return ()=>{active=false;};
+  },[getToken]);
+  return <form className="my-4 space-y-3" onSubmit={async e=>{
+    e.preventDefault();setBusy(true);setStatus("");
+    try{
+      const token=await getToken();if(!token)throw Error("Sign in again.");
+      const patch=Object.fromEntries(fields.map(([key])=>[key,values[key]]));
+      const response=await fetch(socialApiUrl("account/settings"),{method:"PATCH",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify(patch)});
+      const data=await response.json();if(!response.ok)throw Error(data.error||"Unable to save settings.");
+      setValues(data);setStatus("Settings saved.");
+    }catch(e){setStatus(e instanceof Error?e.message:"Unable to save settings.");}finally{setBusy(false);}
+  }}>
+    <fieldset disabled={!ready||busy} className="space-y-3">
+      {fields.map(([key,label])=>kind==="profile"?<label key={key} className="block font-medium">{label}<input className="block w-full rounded-lg border bg-background p-2" type={key==="location"?"text":"url"} maxLength={key==="location"?100:2048} value={String(values[key]??"")} onChange={e=>setValues(v=>({...v,[key]:e.target.value}))}/></label>:<label key={key} className="flex items-center gap-3 rounded-lg border p-3"><input type="checkbox" checked={values[key]===true} onChange={e=>setValues(v=>({...v,[key]:e.target.checked}))}/>{label}</label>)}
+      <button className="social-button social-primary" type="submit">{busy?"Saving…":"Save settings"}</button>
+    </fieldset>
+    {kind==="notifications"&&<p className="text-sm">Preferences are saved; notification delivery integration is pending.</p>}
+    <p role="status">{status}</p>
+  </form>;
 }
