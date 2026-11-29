@@ -301,4 +301,19 @@ router.get("/social/account/activity", async (req, res) => {
   res.json({ posts: posts.rows, comments: comments.rows });
 });
 
+router.get("/social/account/translation", async (req, res) => {
+  const userId = await profileOwner(req, res);
+  if (!userId) return;
+  const {rows} = await db.execute(sql`SELECT translation_language AS language FROM social_profiles WHERE user_id = ${userId}`);
+  res.json({language: rows[0]?.language ?? "off"});
+});
+router.patch("/social/account/translation", async (req, res) => {
+  const userId = await profileOwner(req, res);
+  if (!userId) return;
+  const language = req.body?.language;
+  if (!["off","en","es","fr","de","it","pt","pl","ar","zh","ja","ko","uk"].includes(language)) return void res.status(400).json({error:"Unsupported language."});
+  const {rows} = await db.execute(sql`UPDATE social_profiles SET translation_language = ${language} WHERE user_id = ${userId} RETURNING translation_language AS language`);
+  if (!rows[0]) return void res.status(403).json({error:"Create a Social profile first."});
+  res.json(rows[0]);
+});
 export default router;
