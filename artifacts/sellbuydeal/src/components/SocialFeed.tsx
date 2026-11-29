@@ -1,3 +1,7 @@
+import { useUser } from "@clerk/react";
+import { Bookmark, Heart, ImagePlus, MessageCircle, Share2, Tag, Video, X } from "lucide-react";
+import { SocialProductCard, socialListingHref, type SocialListing } from "./SocialMarketplace";
+import { SocialPostPhoto, SocialProductPicker, prepareSocialPhoto } from "./SocialPostMedia";
 import { socialApiUrl } from "@/lib/socialApi";
 import { useAuth } from "@clerk/react";
 import {
@@ -21,6 +25,8 @@ type Post = {
   saved: boolean;
   following: boolean;
   own: boolean;
+  hasPhoto?: boolean;
+  product?: SocialListing | null;
 };
 
 type Comment = { id: string; username: string; body: string; own: boolean };
@@ -35,7 +41,7 @@ function useSocialRequest() {
     async <T,>(
       path: string,
       method = "GET",
-      body?: string,
+      body?: string | object,
       signal?: AbortSignal,
     ): Promise<T> => {
       const token = await getToken();
@@ -46,7 +52,7 @@ function useSocialRequest() {
           Authorization: `Bearer ${token}`,
           ...(body ? { "Content-Type": "application/json" } : {}),
         },
-        body: body ? JSON.stringify({ body }) : undefined,
+        body: body ? JSON.stringify(typeof body === "string" ? { body } : body) : undefined,
         signal,
       });
       if (response.status === 204) return undefined as T;
@@ -122,8 +128,10 @@ function SocialPost({
   }
 
   return (
-    <article className="space-y-3 rounded-2xl border bg-card p-4 sm:p-5">
-      <header>
+    <article className="social-card social-post">
+      <header className="social-post-header">
+        <span className="social-avatar" aria-hidden="true">{post.displayName.slice(0, 2).toUpperCase()}</span>
+        <div>
         <p className="font-bold">
           {post.displayName}{" "}
           <span className="font-normal text-muted-foreground">
@@ -136,9 +144,16 @@ function SocialPost({
         >
           {new Date(post.createdAt).toLocaleString()}
         </time>
+        </div>
       </header>
       <p className="whitespace-pre-wrap break-words">{post.body}</p>
-      <div className="flex flex-wrap gap-2">
+      {post.hasPhoto && <div className="social-photo-wrap">
+        <SocialPostPhoto id={post.id} />
+        {post.product && <Link href={socialListingHref(post.product)} className="social-photo-tag">
+          <Tag size={15} aria-hidden="true" /> {post.product.title}
+        </Link>}
+      </div>}
+      <div className="social-post-actions">
         {follows && hasProfile && !post.own && (
           <button
             className={button}
@@ -175,7 +190,7 @@ function SocialPost({
               })
             }
           >
-            {post.liked ? "Unlike" : "Like"} · {post.likeCount}
+            <Heart size={16} aria-hidden="true" fill={post.liked ? "currentColor" : "none"} /> {post.liked ? "Unlike" : "Like"} · {post.likeCount}
           </button>
         )}
         {saves && hasProfile && (
@@ -190,7 +205,7 @@ function SocialPost({
               })
             }
           >
-            {post.saved ? "Unsave" : "Save"}
+            <Bookmark size={16} aria-hidden="true" fill={post.saved ? "currentColor" : "none"} /> {post.saved ? "Unsave" : "Save"}
           </button>
         )}
         {commenting && (
@@ -205,7 +220,7 @@ function SocialPost({
               })
             }
           >
-            {comments ? "Hide comments" : "Comments"}
+            <MessageCircle size={16} aria-hidden="true" /> {comments ? "Hide comments" : "Comments"}
           </button>
         )}
         {sharing && (
@@ -225,7 +240,7 @@ function SocialPost({
               })
             }
           >
-            Share
+            <Share2 size={16} aria-hidden="true" /> Share
           </button>
         )}
         {post.own && (
@@ -244,6 +259,7 @@ function SocialPost({
           </button>
         )}
       </div>
+      {post.product && <SocialProductCard listing={post.product} />}
       {message && (
         <p role="status" className="text-sm">
           {message}
@@ -340,6 +356,29 @@ export function SocialFeed({
   relationshipVersion: number;
 }) {
   const request = useSocialRequest();
+  const { user } = useUser();
+  const shorts = useFeature("social_shorts");
+  const [photo, setPhoto] = useState("");
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [product, setProduct] = useState<SocialListing | null>(null);
+  const [tagging, setTagging] = useState(false);
+  const [composeError, setComposeError] = useState("");
+  const photoInput = useRef<HTMLInputElement>(null);
+
+  async function choosePhoto(file?: File) {
+    if (!file) return;
+    setPhotoBusy(true);
+    setComposeError("");
+    try {
+      setPhoto(await prepareSocialPhoto(file));
+    } catch (err) {
+      setComposeError(errorText(err));
+    } finally {
+      setPhotoBusy(false);
+      if (photoInput.current) photoInput.current.value = "";
+    }
+  }
+
   const following = useFeature("social_follows");
   const saves = useFeature("social_saves");
   const sharing = useFeature("social_sharing");
@@ -407,15 +446,19 @@ export function SocialFeed({
 
   async function publish(event: FormEvent) {
     event.preventDefault();
+    if (saving || photoBusy || !draft.trim()) return;
     setSaving(true);
-    setError("");
+    setComposeError("");
     try {
-      await request("posts", "POST", draft);
+      await request("posts", "POST", { body: draft, photo: photo || null, listingId: product?.id });
       setDraft("");
+      setPhoto("");
+      setProduct(null);
+      setTagging(false);
       setMode("latest");
       setRefresh((value) => value + 1);
     } catch (error) {
-      setError(errorText(error));
+      setComposeError(errorText(error));
     } finally {
       setSaving(false);
     }
@@ -436,36 +479,47 @@ export function SocialFeed({
       ) : (
         <>
           {hasProfile && (
-            <form
-              className="space-y-2 rounded-2xl border bg-card p-4"
-              onSubmit={publish}
-            >
-              <label htmlFor="social-post-body" className="font-semibold">
-                Write a post
-              </label>
-              <textarea
-                id="social-post-body"
-                className={textarea}
-                required
-                rows={3}
-                maxLength={1000}
-                value={draft}
-                disabled={saving}
-                onChange={(event) => setDraft(event.target.value)}
-              />
-              <button
-                className="rounded-lg bg-[#4A5CE8] px-4 py-2 font-semibold text-white disabled:opacity-50"
-                disabled={saving || loading || !draft.trim()}
-              >
-                {saving ? "Publishing…" : "Publish"}
-              </button>
-            </form>
+            <div className="social-composer-wrap">
+              <form id="social-composer" className="social-card social-composer" onSubmit={publish}>
+                <span className="social-avatar" aria-hidden="true">
+                  {user?.imageUrl ? <img src={user.imageUrl} alt="" /> : (user?.firstName?.slice(0, 1) || "S")}
+                </span>
+                <div className="social-composer-body">
+                  <label htmlFor="social-post-body">Create post</label>
+                  <textarea id="social-post-body" className="social-input" required rows={2} maxLength={1000}
+                    placeholder="Share a find, review or idea…" value={draft} disabled={saving}
+                    onChange={(event) => setDraft(event.target.value)} />
+                  {photo && <div className="social-photo-preview"><img src={photo} alt="Selected post photo" />
+                    <button type="button" className="social-button" disabled={saving} onClick={() => setPhoto("")} aria-label="Remove photo"><X size={16} /></button>
+                  </div>}
+                  {product && <button type="button" className="social-button" disabled={saving} onClick={() => setProduct(null)} aria-label={`Remove ${product.title}`}>
+                    <Tag size={16} aria-hidden="true" /> {product.title} <X size={14} aria-hidden="true" />
+                  </button>}
+                  <div className="social-actions social-composer-actions">
+                    <input hidden ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp"
+                      onChange={(event) => void choosePhoto(event.target.files?.[0])} />
+                    <button type="button" className="social-button" disabled={saving || photoBusy} onClick={() => photoInput.current?.click()}>
+                      <ImagePlus size={16} aria-hidden="true" /> {photoBusy ? "Preparing…" : "Photo"}
+                    </button>
+                    {shorts && <Link className="social-button" href="/social/shorts?upload=1"><Video size={16} aria-hidden="true" /> Video</Link>}
+                    <button type="button" className="social-button" disabled={saving} aria-expanded={tagging} onClick={() => setTagging(!tagging)}>
+                      <Tag size={16} aria-hidden="true" /> Tag product
+                    </button>
+                    <button type="submit" className="social-button social-primary social-publish" disabled={saving || photoBusy || !draft.trim()}>
+                      {saving ? "Posting…" : "Post"}
+                    </button>
+                  </div>
+                  {composeError && <p role="alert" className="text-red-600">{composeError}</p>}
+                </div>
+              </form>
+              {tagging && <SocialProductPicker onClose={() => setTagging(false)} onSelect={(listing) => { setProduct(listing); setTagging(false); }} />}
+            </div>
           )}
           <nav aria-label="Feed filters" className="flex gap-2">
             {modes.map((item) => (
               <button
                 key={item.id}
-                className={`${button} ${activeMode === item.id ? "bg-[#4A5CE8] text-white" : ""}`}
+                className="social-button social-filter"
                 disabled={loading}
                 aria-pressed={activeMode === item.id}
                 onClick={() => setMode(item.id)}

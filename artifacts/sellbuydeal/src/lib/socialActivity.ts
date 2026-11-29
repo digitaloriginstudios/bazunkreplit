@@ -47,7 +47,7 @@ export function useSocialActivity() {
   );
 }
 
-export function productPrice(product: SocialProduct) {
+export function productPrice(product: Pick<SocialProduct, "price" | "currency">) {
   try {
     return new Intl.NumberFormat(undefined, {
       style: "currency",

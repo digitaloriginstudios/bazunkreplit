@@ -1,3 +1,5 @@
+import "@/components/social-storefront.css";
+import { Captions, CloudUpload } from "lucide-react";
 import { SocialNavigation } from "@/components/SocialNavigation";
 import { useAuth } from "@clerk/react";
 import {
@@ -89,6 +91,24 @@ async function checkVideo(file: File) {
   }
 }
 
+function transferVideo(url: string, file: File, onProgress: (percent: number) => void) {
+  return new Promise<void>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", url);
+    request.timeout = 300_000;
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress(Math.round(event.loaded / event.total * 100));
+    };
+    request.onload = () => request.status >= 200 && request.status < 300
+      ? resolve() : reject(new Error("The video upload failed. Try uploading the file again."));
+    request.onerror = () => reject(new Error("The video could not be uploaded. Check your connection and try again."));
+    request.ontimeout = () => reject(new DOMException("The upload timed out.", "TimeoutError"));
+    const body = new FormData();
+    body.set("file", file);
+    request.send(body);
+  });
+}
+
 function UploadForm({ onSaved }: { onSaved: () => void }) {
   const request = useSocialActivity();
   const [kind, setKind] = useState<Kind>("short");
@@ -103,6 +123,8 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [uploadStatus, setUploadStatus] = useState("");
+  const [progress, setProgress] = useState<number | null>(null);
+  const videoInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (kind !== "unboxing") return;
@@ -173,18 +195,8 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
         },
       });
       uploadId = id;
-      const form = new FormData();
-      form.set("file", video);
       setUploadStatus("Uploading video…");
-      const response = await fetch(uploadUrl, {
-        method: "POST",
-        body: form,
-        signal: AbortSignal.timeout(300_000),
-      });
-      if (!response.ok)
-        throw new Error(
-          "The video upload failed. Try uploading the file again.",
-        );
+      await transferVideo(uploadUrl, video, setProgress);
       onSaved();
     } catch (err) {
       if (uploadId)
@@ -196,12 +208,13 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
         : activityError(err));
     } finally {
       setUploadStatus("");
+      setProgress(null);
       setBusy(false);
     }
   }
 
   return (
-    <form id="shorts-uploader" noValidate className="rounded-2xl border bg-card p-4" onSubmit={upload}>
+    <form id="shorts-uploader" noValidate className="social-card social-upload-form" onSubmit={upload}>
       <h2 className="mb-2 text-xl font-bold">Upload a Short</h2>
       <p className="mb-4 text-sm text-muted-foreground">Choose a vertical video, add English WebVTT captions and a description, then submit it for review.</p>
       <fieldset disabled={busy} className="space-y-3">
@@ -219,18 +232,23 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
             <option value="unboxing">Verified-purchase unboxing</option>
           </select>
         </label>
-        <label className="block">
-          Vertical video, up to 90 seconds and 100 MB
-          <input
-            className={activityField}
-            type="file"
-            accept="video/*"
-            required
-            onChange={(event) => setVideo(event.target.files?.[0] ?? null)}
-          />
-        </label>
-        <label className="block">
-          English captions (.vtt)
+        <div className="social-dropzone" onDragOver={(event) => event.preventDefault()}
+          onDrop={(event) => {
+            event.preventDefault();
+            if (!busy && event.dataTransfer.files[0]) { setVideo(event.dataTransfer.files[0]); setError(""); }
+          }}>
+          <CloudUpload size={32} aria-hidden="true" />
+          <strong>Drag and drop a vertical video</strong>
+          <span>Up to 90 seconds and 100 MB</span>
+          <input hidden ref={videoInput} type="file" accept="video/*" aria-label="Vertical video"
+            onChange={(event) => { if (event.target.files?.[0]) setVideo(event.target.files[0]); setError(""); }} />
+          <button type="button" className="social-button social-primary" onClick={() => videoInput.current?.click()}>
+            {video ? "Change video" : "Choose video"}
+          </button>
+          {video && <span className="max-w-full break-all">{video.name}</span>}
+        </div>
+        <label className="block" id="shorts-captions">
+          <span className="flex items-center gap-2"><Captions size={18} aria-hidden="true" /> English captions (.vtt)</span>
           <input
             className={activityField}
             type="file"
@@ -336,10 +354,14 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
             ))}
           </div>
         )}
-        <button type="submit" className="rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground disabled:opacity-50" disabled={busy}>
+        <button type="submit" className="social-button social-primary" disabled={busy}>
           Upload for review
         </button>
         <p role="status" className="text-sm">{uploadStatus}</p>
+        {progress !== null && <div>
+          <progress aria-label="Video upload progress" value={progress} max={100} />
+          <span>{progress}%</span>
+        </div>}
         {error && (
           <p role="alert" className="text-red-600">
             {error}
@@ -743,9 +765,19 @@ function ShortFeed({ kind, focus }: { kind?: Kind; focus?: string }) {
 function ShortsContent() {
   const [, navigate] = useLocation();
   const search = useSearch();
-  const focus = new URLSearchParams(search).get("video") ?? undefined;
+  const params = new URLSearchParams(search);
+  const focus = params.get("video") ?? undefined;
+  const openUpload = params.get("upload") === "1";
   const [tab, setTab] = useState<"shorts" | "unboxings" | "mine">("shorts");
-  const [upload, setUpload] = useState(false);
+  const [manualUpload, setManualUpload] = useState(false);
+  const upload = openUpload || manualUpload;
+  function closeUpload() {
+    setManualUpload(false);
+    if (openUpload) {
+      params.delete("upload");
+      navigate(params.size ? `/social/shorts?${params}` : "/social/shorts", { replace: true });
+    }
+  }
   const [revision, setRevision] = useState(0);
   return (
     <>
@@ -756,7 +788,7 @@ function ShortsContent() {
           type="button"
           aria-expanded={upload}
           aria-controls={upload ? "shorts-uploader" : undefined}
-          onClick={() => setUpload(!upload)}
+          onClick={() => upload ? closeUpload() : setManualUpload(true)}
         >
           {upload ? "Close uploader" : "Upload video"}
         </button>
@@ -764,7 +796,7 @@ function ShortsContent() {
       {upload && (
         <UploadForm
           onSaved={() => {
-            setUpload(false);
+            closeUpload();
             setTab("mine");
             setRevision((value) => value + 1);
           }}
@@ -808,8 +840,8 @@ export function ShortsPage() {
   const { isLoaded, isSignedIn, userId } = useAuth();
   return (
     <>
-      <Navbar />
-      <main className="mx-auto min-h-[65vh] max-w-xl space-y-4 px-4 py-8">
+      <Navbar social />
+      <main className="social-storefront"><div className="social-uploader-page space-y-4">
         <SocialNavigation />
         {!isLoaded ? (
           <p role="status">Loading…</p>
@@ -819,13 +851,13 @@ export function ShortsPage() {
           <p>
             <Link
               className={activityButton}
-              href="/sign-in?redirect_url=%2Fsocial%2Fshorts"
+              href={`/sign-in?redirect_url=${encodeURIComponent("/social/shorts" + window.location.search)}`}
             >
               Sign in to watch Shorts
             </Link>
           </p>
         )}
-      </main>
+      </div></main>
     </>
   );
 }
