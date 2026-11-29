@@ -1,3 +1,4 @@
+import { socialApiUrl } from "@/lib/socialApi";
 import { useAuth } from "@clerk/react";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
@@ -49,7 +50,7 @@ function SocialFollow({
     void (async () => {
       const token = await getToken();
       if (!token || controller.signal.aborted) return;
-      const response = await fetch(`/api/social/${lookup}`, {
+      const response = await fetch(socialApiUrl(lookup), {
         headers: { Authorization: `Bearer ${token}` },
         signal: controller.signal,
       });
@@ -76,7 +77,7 @@ function SocialFollow({
     try {
       const token = await getToken();
       if (!token) throw new Error("Please sign in again.");
-      const response = await fetch(`/api/social/${action}`, {
+      const response = await fetch(socialApiUrl(action), {
         method: following ? "DELETE" : "PUT",
         headers: { Authorization: `Bearer ${token}` },
       });

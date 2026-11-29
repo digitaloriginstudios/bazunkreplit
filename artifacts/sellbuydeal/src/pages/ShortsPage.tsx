@@ -102,6 +102,7 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
   const [selected, setSelected] = useState<ProductOption[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [uploadStatus, setUploadStatus] = useState("");
 
   useEffect(() => {
     if (kind !== "unboxing") return;
@@ -136,19 +137,32 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
 
   async function upload(event: FormEvent) {
     event.preventDefault();
-    if (!video || !captions) return;
+    if (busy) return;
+    if (!video || !captions || !caption.trim() || (kind === "unboxing" && !order)) {
+      const missing = [
+        !video && "choose a video",
+        !captions && "add an English .vtt captions file",
+        !caption.trim() && "write a description",
+        kind === "unboxing" && !order && "select a delivered order",
+      ].filter(Boolean);
+      setError(`Before uploading, ${missing.join(", ")}.`);
+      return;
+    }
     setBusy(true);
     setError("");
     let uploadId: string | undefined;
     try {
+      setUploadStatus("Checking video…");
       await checkVideo(video);
       if (captions.size > 64_000)
         throw new Error("The WebVTT file must be smaller than 64 KB.");
+      setUploadStatus("Preparing upload…");
       const { uploadUrl, id } = await request<{
         id: string;
         uploadUrl: string;
       }>("shorts/upload", {
         method: "POST",
+        signal: AbortSignal.timeout(30_000),
         body: {
           kind,
           caption,
@@ -161,6 +175,7 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
       uploadId = id;
       const form = new FormData();
       form.set("file", video);
+      setUploadStatus("Uploading video…");
       const response = await fetch(uploadUrl, {
         method: "POST",
         body: form,
@@ -176,14 +191,19 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
         void request(`shorts/${uploadId}/upload`, { method: "DELETE" }).catch(
           () => {},
         );
-      setError(activityError(err));
+      setError(err instanceof DOMException && err.name === "TimeoutError"
+        ? "The upload timed out. Try again."
+        : activityError(err));
     } finally {
+      setUploadStatus("");
       setBusy(false);
     }
   }
 
   return (
-    <form className="rounded-2xl border bg-card p-4" onSubmit={upload}>
+    <form id="shorts-uploader" noValidate className="rounded-2xl border bg-card p-4" onSubmit={upload}>
+      <h2 className="mb-2 text-xl font-bold">Upload a Short</h2>
+      <p className="mb-4 text-sm text-muted-foreground">Choose a vertical video, add English WebVTT captions and a description, then submit it for review.</p>
       <fieldset disabled={busy} className="space-y-3">
         <label className="block">
           Video type
@@ -316,17 +336,10 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
             ))}
           </div>
         )}
-        <button
-          className={activityButton}
-          disabled={
-            !video ||
-            !captions ||
-            !caption.trim() ||
-            (kind === "unboxing" && !order)
-          }
-        >
-          {busy ? "Working…" : "Upload for review"}
+        <button type="submit" className="rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground disabled:opacity-50" disabled={busy}>
+          Upload for review
         </button>
+        <p role="status" className="text-sm">{uploadStatus}</p>
         {error && (
           <p role="alert" className="text-red-600">
             {error}
@@ -740,7 +753,9 @@ function ShortsContent() {
         <h1 className="text-3xl font-black">Bazunk Shorts</h1>
         <button
           className={activityButton}
+          type="button"
           aria-expanded={upload}
+          aria-controls={upload ? "shorts-uploader" : undefined}
           onClick={() => setUpload(!upload)}
         >
           {upload ? "Close uploader" : "Upload video"}
