@@ -13,7 +13,9 @@ test("WordPress sidebar keeps all routes and twelve top-level sections",()=>{
  for(const name of ["listings","orders","customers","sellers","payments","marketing","content","design","importers","analytics","settings"])assert.match(layout,new RegExp('id:"'+name+'"'));
 });
 test("sidebar has keyboard-accessible groups, collapse, and mobile drawer",()=>{
- for(const content of ["aria-expanded={expanded}","aria-controls={`admin-nav-","aria-current={active?","toggleSidebar","aria-label={sidebarCollapsed?","lg:hidden","savedAdminNavScrollTop"])assert.ok(layout.includes(content),content);
+ for(const content of ["aria-expanded={expanded}","aria-controls={`admin-nav-","toggleSidebar","aria-label={sidebarCollapsed?","lg:hidden","savedAdminNavScrollTop"])assert.ok(layout.includes(content),content);
+ assert.ok(layout.includes('aria-current={(group.id==="social" ? activeHref===group.href : active)?"page":undefined}'), "Group active-page semantics, including Social submenu");
+ assert.ok(layout.includes('aria-current={activeHref===n.href?"page":undefined}'), "Child active-page semantics");
 });
 test("sidebar light/dark and compact rail styles are scoped",()=>{
  for(const content of [".bazunk-admin aside",".dark .bazunk-admin aside",'data-sidebar-collapsed="true"',"@media(max-width:1023px)",".admin-nav-link[aria-current"]) assert.ok(styles.includes(content),content);
