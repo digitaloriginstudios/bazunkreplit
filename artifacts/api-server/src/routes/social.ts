@@ -131,7 +131,10 @@ router.get(["/social/people/:username", "/social/seller"], async (req, res) => {
     ? sql`p.username = ${String(username).toLowerCase()}`
     : sql`p.user_id = (${sellerAccount(String(email))})`;
   const { rows } = await db.execute(sql`
-    SELECT p.username, p.display_name AS "displayName", p.bio,
+    SELECT p.username, p.display_name AS "displayName", CASE WHEN p.user_id = ${viewerId} OR p.account_settings->>'hideBio' IS DISTINCT FROM 'true' THEN p.bio ELSE '' END AS bio,
+      CASE WHEN p.user_id = ${viewerId} OR p.account_settings->>'hideLocation' IS DISTINCT FROM 'true' THEN p.account_settings->>'location' END AS location,
+      CASE WHEN p.user_id = ${viewerId} OR p.account_settings->>'hideWebsite' IS DISTINCT FROM 'true' THEN p.account_settings->>'website' END AS website,
+      p.account_settings->>'avatarUrl' AS "avatarUrl", p.account_settings->>'bannerUrl' AS "bannerUrl",
       (p.user_id = ${viewerId}) AS own,
       EXISTS (SELECT 1 FROM social_profiles WHERE user_id = ${viewerId}) AS "hasProfile",
       EXISTS (SELECT 1 FROM social_follows WHERE follower_id = ${viewerId}
@@ -315,5 +318,27 @@ router.patch("/social/account/translation", async (req, res) => {
   const {rows} = await db.execute(sql`UPDATE social_profiles SET translation_language = ${language} WHERE user_id = ${userId} RETURNING translation_language AS language`);
   if (!rows[0]) return void res.status(403).json({error:"Create a Social profile first."});
   res.json(rows[0]);
+});
+const socialSettingsDefaults = { location: "", website: "", avatarUrl: "", bannerUrl: "", hideBio: false, hideLocation: false, hideWebsite: false, notifyFollows: true, notifyComments: true, notifyLikes: true, notifyMentions: true };
+router.get("/social/account/settings", async (req,res) => {
+ const id=await profileOwner(req,res); if(!id)return;
+ const {rows}=await db.execute(sql`SELECT account_settings FROM social_profiles WHERE user_id=${id}`);
+ if(!rows[0])return void res.status(404).json({error:"Create a Social profile first."});
+ res.json({...socialSettingsDefaults,...(rows[0].account_settings as object)});
+});
+router.patch("/social/account/settings", async (req,res) => {
+ const id=await profileOwner(req,res); if(!id)return;
+ const patch: Record<string,string|boolean>={};
+ for(const [key,value] of Object.entries(req.body ?? {})){
+  if(!Object.prototype.hasOwnProperty.call(socialSettingsDefaults,key))return void res.status(400).json({error:"Unknown setting."});
+  const initial=socialSettingsDefaults[key as keyof typeof socialSettingsDefaults];
+  if(typeof initial==="boolean"){if(typeof value!=="boolean")return void res.status(400).json({error:"Invalid preference."});patch[key]=value;}
+  else {if(typeof value!=="string" || value.length>(key==="location"?100:2048))return void res.status(400).json({error:"Invalid profile detail."});
+   if(key!=="location" && value.trim()){try{const url=new URL(value.trim());if(url.protocol!=="https:"||url.username||url.password)throw Error();}catch{return void res.status(400).json({error:"Use a valid HTTPS link."});}}
+   patch[key]=value.trim();}
+ }
+ const {rows}=await db.execute(sql`UPDATE social_profiles SET account_settings=account_settings || ${JSON.stringify(patch)}::jsonb WHERE user_id=${id} RETURNING account_settings`);
+ if(!rows[0])return void res.status(404).json({error:"Create a Social profile first."});
+ res.json({...socialSettingsDefaults,...(rows[0].account_settings as object)});
 });
 export default router;
