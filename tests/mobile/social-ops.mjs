@@ -18,6 +18,11 @@ try {
       viewport,
       serviceWorkers: "block",
     });
+    let rolloutFlags = [
+      { key: "social", label: "Bazunk Social", enabled: false },
+      { key: "social_feed", label: "Social feed and posts", enabled: false },
+    ];
+    let staleBatch = true;
     let received = 0,
       resolved = false;
     await context.addInitScript(() =>
@@ -48,18 +53,19 @@ try {
             feature_social_collections: "true",
           },
         });
-      if (url.pathname === "/api/admin/feature-toggles/meta")
-        return route.fulfill({
-          json: { environment: "staging", readOnly: false },
-        });
-      if (url.pathname === "/api/admin/feature-flags/social") {
-        assert.deepEqual(request.postDataJSON(), {
-          environment: "staging",
-          expectedEnabled: false,
-          enabled: true,
-          reason: "Enable the staged feature.",
-        });
-        return route.fulfill({ json: { enabled: true } });
+      if (url.pathname === "/api/admin/social-rollout") {
+        if (request.method() === "GET")
+          return route.fulfill({ json: { environment: "staging", readOnly: false, flags: rolloutFlags } });
+        const { key, enabled, expected, environment } = request.postDataJSON();
+        const selected = rolloutFlags.filter((flag) => key === "all" || flag.key === key);
+        assert.equal(environment, "staging");
+        assert.deepEqual(expected, Object.fromEntries(selected.map((flag) => [flag.key, flag.enabled])));
+        if (key === "all" && staleBatch) {
+          staleBatch = false;
+          return route.fulfill({ status: 409, json: { flags: rolloutFlags, error: "Reloaded Social switch states." } });
+        }
+        rolloutFlags = rolloutFlags.map((flag) => selected.includes(flag) ? { ...flag, enabled } : flag);
+        return route.fulfill({ json: { flags: rolloutFlags } });
       }
       if (url.pathname.startsWith("/api" + ops)) {
         assert.equal(request.headers().authorization, "Bearer fixture-admin");
@@ -173,12 +179,22 @@ try {
     await page
       .getByRole("heading", { name: "Bazunk Social operations", exact: true })
       .waitFor();
-    await page.getByRole("button", { name: "Turn Bazunk Social on" }).click();
-    await page
-      .getByRole("textbox", { name: "Reason" })
-      .fill("Enable the staged feature.");
-    await page.getByRole("button", { name: "Confirm change" }).click();
+    const social = page.getByRole("switch", { name: "Bazunk Social", exact: true });
+    const feed = page.getByRole("switch", { name: "Social feed and posts" });
+    await social.focus();
+    await social.press("Space");
     await page.getByText("Bazunk Social turned on in staging.").waitFor();
+    assert.equal(await social.getAttribute("aria-checked"), "true");
+    assert.equal(await feed.getAttribute("aria-checked"), "false");
+    await page.getByRole("button", { name: "Turn all on" }).click();
+    await page.getByRole("alert").getByText("Reloaded Social switch states.").waitFor();
+    await page.getByRole("button", { name: "Turn all on" }).click();
+    await page.getByText("All Social features turned on in staging.").waitFor();
+    assert.equal(await feed.getAttribute("aria-checked"), "true");
+    await page.getByRole("button", { name: "Turn all off" }).click();
+    await page.getByText("All Social features turned off in staging.").waitFor();
+    assert.equal(await social.getAttribute("aria-checked"), "false");
+    assert.equal(await feed.getAttribute("aria-checked"), "false");
     await page
       .getByRole("navigation", { name: "Social operations sections" })
       .getByRole("button", { name: "Content", exact: true })

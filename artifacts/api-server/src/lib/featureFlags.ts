@@ -37,6 +37,10 @@ export function resolveFeatureValue(key:string,value:unknown):boolean {
   return String(value).trim().toLowerCase()==="true";
 }
 
+export const SOCIAL_FEATURES = FEATURE_DEFINITIONS.filter(
+  ([key]) => key === "social" || key.startsWith("social_"),
+);
+
 export async function featureEnabled(key:string):Promise<boolean>{
   try {
     const r=await db.execute(sql`SELECT value FROM site_settings WHERE key=${`feature_${key}`} LIMIT 1`);

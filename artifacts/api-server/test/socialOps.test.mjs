@@ -16,6 +16,7 @@ test("Social operations authenticates staff, preserves privacy and bounds its qu
   const originalFetch = globalThis.fetch;
   const env = {
     NODE_ENV: "production",
+    RENDER_SERVICE_ID: "srv-db732i2d0e5s73asr0kg",
     SESSION_SECRET: "social-operations-test-fixture-secret",
     CLOUDFLARE_STREAM_ACCOUNT_ID: "a".repeat(32),
     CLOUDFLARE_STREAM_API_TOKEN: "fixture-storage-key",
@@ -35,11 +36,15 @@ test("Social operations authenticates staff, preserves privacy and bounds its qu
         resolveDir: api,
         contents: `
         import express from "express";
+        import featureControls from "./src/routes/adminFeatureControls.ts";
+        import { requireAdmin } from "./src/middlewares/adminAuth.ts";
         import socialOps from "./src/routes/socialOps.ts";
         export { socialOpsMigrations } from "./src/lib/socialOpsMigrations.ts";
         export { createAdminToken } from "./src/middlewares/adminAuth.ts";
         export const app=express();
         app.use(express.json(),socialOps);
+        app.use("/admin",requireAdmin);
+        app.use(featureControls);
       `,
       },
       bundle: true,
@@ -81,7 +86,7 @@ test("Social operations authenticates staff, preserves privacy and bounds its qu
       CREATE TABLE social_shorts(status text,created_at timestamptz DEFAULT now());
       CREATE TABLE social_short_events(kind text,created_at timestamptz DEFAULT now());
       CREATE TABLE social_placements(removed_at timestamptz, starts_at timestamptz, expires_at timestamptz);
-      CREATE TABLE site_settings(key text,value text);
+      CREATE TABLE site_settings(key text PRIMARY KEY,value text,updated_at timestamptz);
       CREATE TABLE social_creators(user_id text, clerk_id text);
       CREATE TABLE orders(id text,buyer_email text,seller_email text,stripe_session_id text,created_at timestamptz,status text);
       CREATE TABLE bazunk_affiliates(user_id text,code text);
@@ -171,6 +176,35 @@ test("Social operations authenticates staff, preserves privacy and bounds its qu
         ? JSON.parse(output)
         : output;
     }
+
+    const rollout = "/admin/social-rollout";
+    await request(rollout, 401);
+    await request(rollout, 401, { method: "PATCH", body: {} });
+    const initial = await request(rollout, 200, { admin: true });
+    assert.equal(initial.environment, "staging");
+    assert.equal(initial.readOnly, false);
+    assert.ok(initial.flags.length > 20);
+    assert.ok(initial.flags.every((flag) => !flag.enabled));
+    const expected = (flags) => Object.fromEntries(flags.map((flag) => [flag.key, flag.enabled]));
+    const update = (key, enabled, current, status = 200, environment = "staging") =>
+      request(rollout, status, { admin: true, method: "PATCH", body: { key, enabled, expected: current, environment } });
+    await update("reviews", true, { reviews: true }, 400);
+    await update("all", true, { social: false }, 400);
+    await update("social", true, { social: false }, 409, "production");
+    const single = await update("social", true, { social: false });
+    assert.deepEqual(single.flags.filter((flag) => flag.enabled).map((flag) => flag.key), ["social"]);
+    const stale = await update("all", true, expected(initial.flags), 409);
+    assert.deepEqual(stale.flags, single.flags);
+    await database.exec("ALTER TABLE feature_toggle_changes ADD CHECK (feature_key <> 'social_wishlists')");
+    await update("all", true, expected(single.flags), 503);
+    assert.deepEqual((await request(rollout, 200, { admin: true })).flags, single.flags);
+    assert.equal((await database.query("SELECT id FROM feature_toggle_changes")).rows.length, 1);
+    await database.exec("ALTER TABLE feature_toggle_changes DROP CONSTRAINT feature_toggle_changes_feature_key_check");
+    const allOn = await update("all", true, expected(single.flags));
+    assert.ok(allOn.flags.every((flag) => flag.enabled));
+    const allOff = await update("all", false, expected(allOn.flags));
+    assert.ok(allOff.flags.every((flag) => !flag.enabled));
+    assert.equal((await database.query("SELECT id FROM feature_toggle_changes")).rows.length, 2 * initial.flags.length);
 
     const ops = "/admin/social-ops";
     for (const path of [
