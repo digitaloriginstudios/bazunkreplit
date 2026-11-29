@@ -1,5 +1,5 @@
 import "@/components/social-storefront.css";
-import { Captions, CloudUpload } from "lucide-react";
+import { CloudUpload } from "lucide-react";
 import { SocialNavigation } from "@/components/SocialNavigation";
 import { useAuth } from "@clerk/react";
 import {
@@ -114,7 +114,6 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
   const [kind, setKind] = useState<Kind>("short");
   const [caption, setCaption] = useState("");
   const [video, setVideo] = useState<File | null>(null);
-  const [captions, setCaptions] = useState<File | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [order, setOrder] = useState("");
   const [query, setQuery] = useState("");
@@ -160,10 +159,9 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
   async function upload(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    if (!video || !captions || !caption.trim() || (kind === "unboxing" && !order)) {
+    if (!video || !caption.trim() || (kind === "unboxing" && !order)) {
       const missing = [
         !video && "choose a video",
-        !captions && "add an English .vtt captions file",
         !caption.trim() && "write a description",
         kind === "unboxing" && !order && "select a delivered order",
       ].filter(Boolean);
@@ -176,8 +174,6 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
     try {
       setUploadStatus("Checking video…");
       await checkVideo(video);
-      if (captions.size > 64_000)
-        throw new Error("The WebVTT file must be smaller than 64 KB.");
       setUploadStatus("Preparing upload…");
       const { uploadUrl, id } = await request<{
         id: string;
@@ -188,7 +184,6 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
         body: {
           kind,
           caption,
-          captions: await captions.text(),
           bytes: video.size,
           orderId: kind === "unboxing" ? order : undefined,
           productIds: kind === "short" ? selected.map((item) => item.id) : [],
@@ -216,7 +211,7 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
   return (
     <form id="shorts-uploader" noValidate className="social-card social-upload-form" onSubmit={upload}>
       <h2 className="mb-2 text-xl font-bold">Upload a Short</h2>
-      <p className="mb-4 text-sm text-muted-foreground">Choose a vertical video, add English WebVTT captions and a description, then submit it for review.</p>
+      <p className="mb-4 text-sm text-muted-foreground">Choose a vertical video, add a description and submit it for review.</p>
       <fieldset disabled={busy} className="space-y-3">
         <label className="block">
           Video type
@@ -247,16 +242,6 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
           </button>
           {video && <span className="max-w-full break-all">{video.name}</span>}
         </div>
-        <label className="block" id="shorts-captions">
-          <span className="flex items-center gap-2"><Captions size={18} aria-hidden="true" /> English captions (.vtt)</span>
-          <input
-            className={activityField}
-            type="file"
-            accept=".vtt,text/vtt"
-            required
-            onChange={(event) => setCaptions(event.target.files?.[0] ?? null)}
-          />
-        </label>
         <label className="block">
           Description
           <textarea
@@ -837,15 +822,13 @@ function ShortsContent() {
 }
 
 export function ShortsPage() {
-  const { isLoaded, isSignedIn, userId } = useAuth();
+  const { isSignedIn, userId } = useAuth();
   return (
     <>
       <Navbar social />
       <main className="social-storefront"><div className="social-uploader-page space-y-4">
         <SocialNavigation />
-        {!isLoaded ? (
-          <p role="status">Loading…</p>
-        ) : isSignedIn ? (
+        {isSignedIn ? (
           <ShortsContent key={userId} />
         ) : (
           <p>
@@ -853,7 +836,7 @@ export function ShortsPage() {
               className={activityButton}
               href={`/sign-in?redirect_url=${encodeURIComponent("/social/shorts" + window.location.search)}`}
             >
-              Sign in to watch Shorts
+              {new URLSearchParams(window.location.search).get("upload") === "1" ? "Sign in to upload a Short" : "Sign in to watch Shorts"}
             </Link>
           </p>
         )}

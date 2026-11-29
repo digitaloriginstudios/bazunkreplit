@@ -13,4 +13,4 @@ Use the switches in Social rollout to change individual flags. **Turn all on** a
 
 - Run `pnpm --filter @workspace/api-server exec node --test test/socialOps.test.mjs`. It uses embedded PostgreSQL and mocked Cloudflare responses.
 - Run `node tests/mobile/social-ops.mjs` with Playwright installed under `tests/mobile` and `BASE_URL` pointed at the local frontend. The script intercepts API requests. It covers copyright submission and retry, report resolution, missing metrics and layout at mobile and desktop widths.
-- Before launch, configure Cloudflare Stream and verify upload, captions, moderation and signed playback with a staging account. Check Stream usage with real credentials and rehearse the reporting and affiliate-review workflows. Keep the individual Social feature flags off until these checks pass.
+- Before launch, configure Cloudflare Stream and verify upload without a caption file, moderation and signed playback with a staging account. Check Stream usage with real credentials and rehearse the reporting and affiliate-review workflows. Keep the individual Social feature flags off until these checks pass.

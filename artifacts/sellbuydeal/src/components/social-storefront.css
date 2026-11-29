@@ -73,7 +73,6 @@
 }
 .social-dropzone:hover, .social-dropzone:focus-within { border-color: var(--social-accent); background: var(--social-soft); }
 .social-dropzone > span:not(.social-button) { color: var(--social-muted); }
-.social-caption-link { display: flex; justify-content: flex-start; margin-top: .65rem; }
 .social-trending-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .65rem; margin-top: .7rem; }
 .social-trending-grid a { display: flex; flex-direction: column; gap: .25rem; font-size: .8rem; overflow-wrap: anywhere; }
 .social-trending-image, .social-product-thumb { display: grid; place-items: center; border-radius: 9px; overflow: hidden; background: var(--social-soft); aspect-ratio: 1; }
@@ -114,7 +113,7 @@
 .social-upload-form h2 { font-size: 1.25rem; font-weight: 800; }
 .social-upload-form progress { width: 100%; accent-color: var(--social-accent); }
 .social-upload-form .social-dropzone { cursor: pointer; }
-#social-create, #social-profile, #shorts-captions { scroll-margin-top: 110px; }
+#social-create, #social-profile { scroll-margin-top: 110px; }
 @media (min-width: 760px) {
   .social-layout { grid-template-columns: minmax(125px,168px) minmax(0,1fr); padding: 1.35rem 1.25rem 3rem; }
   .social-right { grid-column: 2; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: start; }

@@ -1,5 +1,5 @@
 import "@/components/social-storefront.css";
-import { Captions, Clapperboard, CloudUpload } from "lucide-react";
+import { Clapperboard, CloudUpload } from "lucide-react";
 import { SocialTrending } from "@/components/SocialMarketplace";
 import { socialApiUrl } from "@/lib/socialApi";
 import { SocialNavigation } from "@/components/SocialNavigation";
@@ -43,12 +43,18 @@ function SocialProfileForm() {
   const [profile, setProfile] = useState(emptyProfile);
   const [hasProfile, setHasProfile] = useState(false);
   const [ready, setReady] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     const request = new AbortController();
+    setError("");
+    const timeout = setTimeout(() => {
+      request.abort();
+      setError("Could not load your Social profile. Try again.");
+    }, 10_000);
     getToken()
       .then((token) => profileRequest(token, undefined, request.signal))
       .then((result) => {
@@ -59,9 +65,13 @@ function SocialProfileForm() {
       })
       .catch((err) => {
         if (!request.signal.aborted) setError(err.message);
-      });
-    return () => request.abort();
-  }, [getToken, userId]);
+      })
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      clearTimeout(timeout);
+      request.abort();
+    };
+  }, [getToken, userId, attempt]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -108,6 +118,7 @@ function SocialProfileForm() {
             </p>
           )}
           {!ready && !error && <p role="status">Loading profile…</p>}
+          {!ready && error && <button type="button" className="social-button" onClick={() => setAttempt((value) => value + 1)}>Retry loading profile</button>}
           {ready && (
             <form onSubmit={save} className="space-y-4">
               <fieldset disabled={saving} className="space-y-4">
@@ -185,7 +196,7 @@ function SocialProfileForm() {
 }
 
 export function SocialPage() {
-  const { isLoaded, isSignedIn, userId } = useAuth();
+  const { isSignedIn, userId } = useAuth();
   const profilesEnabled = useFeature("social_profiles");
   const shortsEnabled = useFeature("social_shorts");
   const discoveryEnabled = useFeature("social_discovery");
@@ -224,8 +235,6 @@ export function SocialPage() {
             <div id="social-create" className="social-feed-main">
               {!profilesEnabled ? (
                 <p className="social-card social-profile-card">Social profiles are currently unavailable.</p>
-              ) : !isLoaded ? (
-                <p role="status">Loading…</p>
               ) : isSignedIn ? (
                 <SocialProfileForm key={userId} />
               ) : (
@@ -249,7 +258,6 @@ export function SocialPage() {
                 <span>Up to 90 seconds and 100 MB</span>
                 <span className="social-button social-primary">Choose video</span>
               </Link>
-              <Link className="social-button social-caption-link" href="/social/shorts?upload=1#shorts-captions"><Captions size={18} aria-hidden="true" /> Add captions</Link>
             </section>}
             <SocialTrending />
           </aside>
