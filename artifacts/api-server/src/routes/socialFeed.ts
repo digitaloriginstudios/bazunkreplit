@@ -98,6 +98,14 @@ router.get("/social/feed", async (req, res) => {
     ${prefs.hideTextPosts === true ? sql`AND p.listing_id IS NOT NULL` : sql.empty()}
     ${sql.join(keywords.map(word=>sql`AND strpos(lower(p.body), ${word}) = 0`),sql` `)}
   `;
+  const interests = typeof prefs.shoppingInterests === "string" ? prefs.shoppingInterests.split(",").map(word=>word.trim().toLowerCase()).filter(Boolean).slice(0,30) : [];
+  const shoppingFilter = mode === "saved" ? sql.empty() : sql`AND (p.listing_id IS NULL OR EXISTS (
+    SELECT 1 FROM listings l WHERE l.id=p.listing_id
+    ${prefs.shoppingFreeDelivery === true ? sql`AND l.shipping_price IS NOT NULL AND l.shipping_price::numeric=0` : sql.empty()}
+    ${prefs.shoppingEco === true ? sql`AND coalesce(l.tags,'') ILIKE '%eco-friendly%'` : sql.empty()}
+    ${prefs.shoppingVerified === true ? sql`AND EXISTS (SELECT 1 FROM users u WHERE lower(u.email)=lower(l.seller_email) AND u.verification_status='verified')` : sql.empty()}
+    ${interests.length ? sql`AND (${sql.join(interests.map(word=>sql`strpos(lower(concat_ws(' ',l.title,l.category,l.tags)),${word})>0`),sql` OR `)})` : sql.empty()}
+  ))`;
   const filter =
     mode === "following"
       ? sql`AND EXISTS (SELECT 1 FROM social_follows WHERE follower_id = ${viewer} AND followed_id = p.author_id)`
@@ -105,7 +113,7 @@ router.get("/social/feed", async (req, res) => {
         ? sql`AND EXISTS (SELECT 1 FROM social_post_saves WHERE user_id = ${viewer} AND post_id = p.id)`
         : sql.empty();
   const { rows } = await db.execute<{ id: string }>(sql`
-    SELECT ${await postFields(viewer)} ${visiblePost(viewer)} ${filter} ${personalFilter}
+    SELECT ${await postFields(viewer)} ${visiblePost(viewer)} ${filter} ${personalFilter} ${shoppingFilter}
     ${before ? sql`AND p.id < ${before}` : sql.empty()}
     ORDER BY p.id DESC LIMIT ${pageSize + 1}
   `);
