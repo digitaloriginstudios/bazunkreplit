@@ -49,9 +49,9 @@ async function processMedia(row: Pending) {
   if (failure) {
     await db.execute(sql`UPDATE social_shorts SET status = 'failed', failure = ${failure}, caption_vtt = NULL
       WHERE id = ${row.id} AND status = 'uploading'`);
-  } else if (media.readyToStream && row.caption_vtt) {
-    await uploadShortCaptions(row.stream_uid, row.caption_vtt);
-    await db.execute(sql`UPDATE social_shorts SET status = 'review', captions_ready = true
+  } else if (media.readyToStream) {
+    if (row.caption_vtt) await uploadShortCaptions(row.stream_uid, row.caption_vtt);
+    await db.execute(sql`UPDATE social_shorts SET status = 'review', captions_ready = ${row.caption_vtt !== null}
       WHERE id = ${row.id} AND status = 'uploading'`);
   }
 }
