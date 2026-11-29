@@ -1,3 +1,4 @@
+import { socialApiUrl } from "@/lib/socialApi";
 import { useAuth } from "@clerk/react";
 import {
   useCallback,
@@ -39,7 +40,7 @@ function useSocialRequest() {
     ): Promise<T> => {
       const token = await getToken();
       if (!token) throw new Error("Please sign in again.");
-      const response = await fetch(`/api/social/${path}`, {
+      const response = await fetch(socialApiUrl(path), {
         method,
         headers: {
           Authorization: `Bearer ${token}`,

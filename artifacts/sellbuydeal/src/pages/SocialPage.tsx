@@ -1,3 +1,4 @@
+import { socialApiUrl } from "@/lib/socialApi";
 import { SocialNavigation } from "@/components/SocialNavigation";
 import { SellerStories } from "@/components/SellerStories";
 import { useEffect, useState, type FormEvent } from "react";
@@ -17,7 +18,7 @@ async function profileRequest(
   signal?: AbortSignal,
 ) {
   if (!token) throw new Error("Please sign in again.");
-  const response = await fetch("/api/social/profile", {
+  const response = await fetch(socialApiUrl("profile"), {
     method: profile ? "PUT" : "GET",
     headers: {
       Authorization: `Bearer ${token}`,

@@ -1,3 +1,4 @@
+import { socialApiUrl } from "@/lib/socialApi";
 import { useAuth } from "@clerk/react";
 import { useCallback } from "react";
 
@@ -25,7 +26,7 @@ export function useSocialActivity() {
     ): Promise<T> => {
       const token = await getToken();
       if (!token) throw new Error("Sign in to use Bazunk Social.");
-      const response = await fetch(`/api/social/${path}`, {
+      const response = await fetch(socialApiUrl(path), {
         method: options.method || "GET",
         headers: {
           Authorization: `Bearer ${token}`,
@@ -36,7 +37,7 @@ export function useSocialActivity() {
       });
       if (response.status === 204) return undefined as T;
       const data = await response.json().catch(() => null);
-      if (!response.ok)
+      if (!response.ok || data === null)
         throw new Error(
           data?.error || "This feature is temporarily unavailable.",
         );

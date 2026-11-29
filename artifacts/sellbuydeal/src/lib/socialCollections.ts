@@ -1,3 +1,4 @@
+import { socialApiUrl } from "@/lib/socialApi";
 import { useAuth } from "@clerk/react";
 import { useCallback } from "react";
 
@@ -38,7 +39,7 @@ export function useCollectionRequest() {
     ): Promise<T> => {
       const token = isSignedIn ? await getToken() : null;
       if (isSignedIn && !token) throw new Error("Please sign in again.");
-      const response = await fetch(`/api/social/collections${path}`, {
+      const response = await fetch(socialApiUrl(`collections${path}`), {
         method: options.method ?? "GET",
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
