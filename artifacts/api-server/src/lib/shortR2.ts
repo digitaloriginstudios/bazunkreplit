@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { AwsClient } from "aws4fetch";
 import ffmpeg from "@ffmpeg-installer/ffmpeg";
 import ffprobe from "@ffprobe-installer/ffprobe";
+import { logger } from "./logger.js";
 import { moderateShortFrames, shortScreeningEnabled } from "./shortScreening.js";
 
 export const r2ShortMaxBytes = 20_000_000;
@@ -65,7 +66,7 @@ export async function deleteR2Short(id: string) {
 }
 
 type Probe = { format?: { duration?: string }; streams?: {
-  codec_type?: string; codec_name?: string; pix_fmt?: string; width?: number; height?: number;
+  codec_type?: string; codec_name?: string; pix_fmt?: string; width?: number; height?: number; duration?: string; avg_frame_rate?: string;
   tags?: { rotate?: string }; side_data_list?: { rotation?: number }[];
 }[] };
 
@@ -114,12 +115,20 @@ export async function inspectR2Short(id: string, expected: number, description: 
         width < 1 || height < 1 || width > 1920 || height > 1920 || !portrait ||
         !Number.isFinite(duration) || duration <= 0 || duration > 90)
       return { state: "invalid" } as const;
-    if (!shortScreeningEnabled()) return { state: "ready", screening: "unavailable" } as const;
+    if (!shortScreeningEnabled()) {
+      logger.warn({ id }, "R2 Short screening configuration unavailable");
+      return { state: "ready", screening: "unavailable" } as const;
+    }
     try {
       const frames = [];
+      const [numerator, denominator] = (video.avg_frame_rate ?? "").split("/").map(Number);
+      const fps = numerator / denominator;
+      const videoDuration = Math.min(duration, Number(video.duration) || duration);
+      const lastSample = Math.max(0, videoDuration - (Number.isFinite(fps) && fps > 0 ? 1 / fps : 0.25));
       for (const fraction of [0.05, 0.25, 0.5, 0.75, 0.95]) {
+        const time = Math.min(lastSample, videoDuration * fraction);
         const { stdout } = await exec(ffmpeg.path, ["-nostdin", "-v", "error", "-max_alloc", "33554432", "-threads", "1", "-protocol_whitelist", "file,pipe",
-          "-format_whitelist", "mov", "-ss", (duration * fraction).toFixed(3), "-i", file, "-frames:v", "1",
+          "-format_whitelist", "mov", "-ss", time.toFixed(3), "-i", file, "-frames:v", "1",
           "-vf", "scale=256:-2", "-an", "-f", "image2pipe", "-c:v", "mjpeg", "-threads", "1", "pipe:1"],
           { timeout: 6500, maxBuffer: 512_000, encoding: "buffer", env: {} });
         if (!stdout.length) throw new Error("Missing screening frame");
@@ -127,6 +136,7 @@ export async function inspectR2Short(id: string, expected: number, description: 
       }
       return { state: "ready", screening: await moderateShortFrames(description, frames) } as const;
     } catch {
+      logger.warn({ id }, "R2 Short screening frame extraction was unavailable");
       return { state: "ready", screening: "unavailable" } as const;
     }
   } finally {

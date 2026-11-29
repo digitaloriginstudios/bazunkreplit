@@ -1,5 +1,5 @@
 import { deleteR2Short, inspectR2Short, r2Selected, r2ShortConfigIssues, r2UploadSeconds } from "./shortR2.js";
-import { screenShort, type ShortScreeningResult } from "./shortScreening.js";
+import { screenShort, shortScreeningEnabled, type ShortScreeningResult } from "./shortScreening.js";
 import { verifiedShort } from "./shortEligibility.js";
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
@@ -131,6 +131,8 @@ export async function processPendingShorts() {
 }
 
 export function startShortProcessing() {
+  logger.info({ provider: r2Selected() ? "r2" : "stream", configured: shortScreeningEnabled() },
+    "Bazunk Shorts screening readiness");
   const fields = r2Selected() ? r2ShortConfigIssues() : shortStreamConfigIssues();
   if (fields.length) {
     logger.warn({ fields, provider: r2Selected() ? "r2" : "stream" }, "Bazunk Shorts video configuration is incomplete");
