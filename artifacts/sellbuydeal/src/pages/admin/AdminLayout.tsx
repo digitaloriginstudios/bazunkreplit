@@ -9,12 +9,26 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 // AdminLayout remounts on route changes; retain the sidebar position across pages.
 let savedAdminNavScrollTop = 0;
 let savedSidebarCollapsed = false;
-import { useLocation } from "wouter";
-import { FolderTree, Radio, Camera, CircleDollarSign, LayoutDashboard, Users, Settings, CreditCard, ShoppingCart, LogOut, ShieldCheck, Package, Shield, RotateCcw, Gavel, Zap, LifeBuoy, Gift, Megaphone, List, ArrowDownToLine, FileText, Star, Activity, ScrollText, ServerCog, Flag, Mail, Menu, X, Sun, Moon, Search, ChevronDown, ChevronLeft, ChevronRight, Bell, CalendarDays, Store, BarChart3, Palette } from "lucide-react";
+import { useLocation, useSearch } from "wouter";
+import {
+  readSocialOpsLocation,
+  socialContentKinds,
+  socialOpsHref,
+  socialOpsPanels,
+  socialOpsPath,
+} from "./socialOpsNavigation";
+import { FolderTree, Radio, Camera, CircleDollarSign, LayoutDashboard, Users, Settings, CreditCard, ShoppingCart, LogOut, ShieldCheck, Package, Shield, RotateCcw, Gavel, Zap, LifeBuoy, Gift, Megaphone, List, ArrowDownToLine, FileText, Star, Activity, ScrollText, ServerCog, Flag, Mail, Menu, X, Sun, Moon, Search, ChevronDown, ChevronLeft, ChevronRight, Bell, CalendarDays, Store, BarChart3, Palette, MessageSquare } from "lucide-react";
 import { useTheme } from "next-themes";
 import { AdminGlobalSearch } from "@/components/admin/AdminGlobalSearch";
 import { AdminAlertsPopover } from "@/components/admin/AdminAlertsPopover";
 import { useAdmin } from "@/context/AdminContext";
+
+const socialPages = [
+  ...socialContentKinds.map(([kind, label]) => ({ label, href: socialOpsHref("content", kind) })),
+  { label: "Shorts moderation", href: "/admin/social-shorts" },
+  ...socialOpsPanels.slice(2).map(([panel, label]) => ({ label, href: socialOpsHref(panel) })),
+  { label: "Sponsored content and discovery", href: "/admin/social-discovery" },
+];
 
 const NAV = [
   { label: "Dashboard",    href: "/admin/dashboard",    icon: LayoutDashboard },
@@ -68,9 +82,7 @@ const NAV = [
   { label: "Feature Toggles", href: "/admin/feature-toggles", icon: Flag },
   { label: "Email Templates", href: "/admin/emails", icon: Mail },
   { label: "Settings",   href: "/admin/settings",   icon: Settings        },
-  { label: "Social discovery", href: "/admin/social-discovery", icon: Megaphone },
-  { label: "Social operations", href: "/admin/social-ops", icon: Flag },
-  { label: "Shorts moderation", href: "/admin/social-shorts", icon: Flag },
+  ...socialPages,
   { label: "Affiliate Programme", href: "/admin/affiliates", icon: Megaphone },
   { label: "Advertising", href: "/admin/advertising", icon: Megaphone },
 ];
@@ -84,7 +96,8 @@ const NAV_GROUPS = [
  {id:"payments",label:"Payments",href:"/admin/payments",icon:CreditCard,pages:["Payments"]},
  {id:"marketing",label:"Marketing",href:"/admin/marketing",icon:Megaphone,pages:["Marketing","Image Generator","Go Live","Live Commerce","Promotions","Cashback","Rewards","Referrals","Affiliate Programme","Credits Economy"]},
  {id:"advertising",label:"Advertising",href:"/admin/advertising",icon:Megaphone,pages:["Advertising"]},
- {id:"content",label:"Content",href:"/admin/content",icon:FileText,pages:["Content","Email Templates","Social operations","Shorts moderation","Social discovery"]},
+ {id:"content",label:"Content",href:"/admin/content",icon:FileText,pages:["Content","Email Templates"]},
+ {id:"social",label:"Bazunk Social",href:socialOpsPath,icon:MessageSquare,pages:socialPages.map(({label})=>label)},
  {id:"design",label:"Design Center",href:"/admin/design-system",icon:Palette,pages:["Design Center"]},
  {id:"importers",label:"Importers",href:"/admin/imports",icon:ArrowDownToLine,pages:["Importers","Amazon","eBay","AliExpress","AliExpress Reviews","Gumtree","General Settings","Apply Update to All","Importer Control"]},
  {id:"analytics",label:"Analytics",href:"/admin/analytics",icon:BarChart3,pages:["Analytics"]},
@@ -98,6 +111,12 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
   const [componentStyle,setComponentStyle]=useState({...DEFAULT_COMPONENT_STYLE,sidebar:260});
   useEffect(()=>{let active=true;const refresh=()=>authFetch("/api/admin/settings").then(r=>r.ok?r.json():Promise.reject()).then(data=>{if(active){try{setComponentStyle(validateAdminComponentStyle(JSON.parse(data[ADMIN_COMPONENT_KEY]||'{"sidebar":260}')))}catch{setComponentStyle(DEFAULT_COMPONENT_STYLE)}}}).catch(()=>{});void refresh();window.addEventListener("bazunk-settings-updated",refresh);return()=>{active=false;window.removeEventListener("bazunk-settings-updated",refresh)}},[authFetch]);
   const [location, setLocation] = useLocation();
+  const searchParams = useSearch();
+  let activeHref = location;
+  if (location === socialOpsPath) {
+    const { panel, kind } = readSocialOpsLocation(searchParams);
+    activeHref = socialOpsHref(panel, kind);
+  }
   useEffect(()=>{window.dispatchEvent(new Event("bazunk-design-route-change"));},[location]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [sidebarCollapsed,setSidebarCollapsed] = useState(()=>savedSidebarCollapsed);
@@ -111,12 +130,12 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
   const isDark = resolvedTheme === "dark";
   useEffect(() => {
     setMenuOpen(false); setProfileOpen(false);
-    const current=NAV.find(n=>n.href===location||location.startsWith(n.href+"/"));
+    const current=NAV.find(n=>n.href===activeHref||location.startsWith(n.href+"/"));
     const group=NAV_GROUPS.find(g=>current&&g.pages.some(label=>label===current.label));
     // Keep the navigation tidy: only the group for the current page opens.
-    savedAdminExpandedGroups=Object.fromEntries(NAV_GROUPS.map(g=>[g.id,g.id===group?.id]));
+    savedAdminExpandedGroups=Object.fromEntries(NAV_GROUPS.map(g=>[g.id,g.id===(location===socialOpsPath?"social":group?.id)]));
     setExpandedGroups({...savedAdminExpandedGroups});
-  }, [location]);
+  }, [location, activeHref]);
   function toggleGroup(id:string){
     savedAdminExpandedGroups={...expandedGroups,[id]:!expandedGroups[id]};
     setExpandedGroups({...savedAdminExpandedGroups});
@@ -156,12 +175,12 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
    const pages=NAV.filter(n=>group.pages.some(label=>label===n.label));
    const q=search.trim().toLowerCase();
    if(q&&!group.label.toLowerCase().includes(q)&&!pages.some(n=>n.label.toLowerCase().includes(q)))return null;
-   const active=location===group.href||pages.some(n=>location===n.href||location.startsWith(n.href+"/"));
+   const active=location===group.href||pages.some(n=>activeHref===n.href||location.startsWith(n.href+"/"));
    const expanded=!!q||!!expandedGroups[group.id];
    const Icon=group.icon;const children=pages.filter(n=>n.href!==group.href&&(!q||group.label.toLowerCase().includes(q)||n.label.toLowerCase().includes(q)));
    return <div key={group.id} className="admin-nav-group wp-nav-group">
     <div className="wp-nav-item">
-     <button type="button" onClick={()=>{setMenuOpen(false);setLocation(group.href)}} aria-current={active?"page":undefined} className={"admin-nav-link wp-nav-link "+(active?"wp-nav-active":"")}>
+     <button type="button" onClick={()=>{setMenuOpen(false);setLocation(group.href)}} aria-current={(group.id==="social" ? activeHref===group.href : active)?"page":undefined} className={"admin-nav-link wp-nav-link "+(active?"wp-nav-active":"")}>
       <Icon className="wp-nav-icon h-5 w-5" aria-hidden="true"/><span className="admin-nav-page-label">{group.label}</span>
      </button>
      {(children.length>0&&group.id!=="design")&&<button type="button" aria-label={"Toggle "+group.label+" submenu"} title={group.label+" submenu"} onClick={()=>{if(sidebarCollapsed){savedSidebarCollapsed=false;setSidebarCollapsed(false)}toggleGroup(group.id)}} aria-expanded={expanded} aria-controls={`admin-nav-${group.id}`} className="admin-nav-group-trigger wp-nav-expand">
@@ -169,7 +188,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
      </button>}
     </div>
     {expanded&&!sidebarCollapsed&&<div id={`admin-nav-${group.id}`} className="admin-nav-pages wp-nav-children">
-     {children.map(n=><button type="button" key={n.href} onClick={()=>{setLocation(n.href);setMenuOpen(false)}} aria-current={location===n.href?"page":undefined} className={"admin-nav-link wp-nav-child "+(location===n.href?"wp-nav-child-active":"")}>{n.label}</button>)}
+     {children.map(n=><button type="button" key={n.href} onClick={()=>{setLocation(n.href);setMenuOpen(false)}} aria-current={activeHref===n.href?"page":undefined} className={"admin-nav-link wp-nav-child "+(activeHref===n.href?"wp-nav-child-active":"")}>{n.label}</button>)}
      
     </div>}
    </div>;
