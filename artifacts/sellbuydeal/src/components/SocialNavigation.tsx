@@ -103,7 +103,7 @@ export function SocialNavigation({
           );
         })}
       {isFeatureEnabled(settings, "social_profiles") && (
-        <Link href="/social?settings=profile" aria-current={location === "/social" && new URLSearchParams(search).has("settings") ? "page" : undefined} className={shell ? "social-side-link" : "inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-foreground hover:bg-muted"}>
+        <Link href="/social?settings=profile" data-social-destination="settings" aria-current={location === "/social" && new URLSearchParams(search).has("settings") ? "page" : undefined} className={shell ? "social-side-link" : "inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-foreground hover:bg-muted"}>
           <Settings size={16} aria-hidden="true" /> Social settings
         </Link>
       )}
