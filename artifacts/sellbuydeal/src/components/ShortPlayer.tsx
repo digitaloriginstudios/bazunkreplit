@@ -81,7 +81,7 @@ export function ShortPlayer({
       preload="metadata"
       crossOrigin="anonymous"
       poster={media.thumbnail}
-      src={media.mp4}
+      src={media.mp4 ? `${media.mp4}#t=0.001` : undefined}
       onError={() => { if (!media.mp4) setFallback(true); }}
       onPlay={onPlay}
       onEnded={onEnded}

@@ -469,16 +469,28 @@ function ShortCard({ video, active }: { video: Short; active: boolean }) {
   const [report, setReport] = useState(false);
   const [reason, setReason] = useState("spam");
   const [notice, setNotice] = useState("");
-  const controller = useRef<AbortController | null>(null);
+  const [playbackAttempt, setPlaybackAttempt] = useState(0);
 
   useEffect(() => {
     if (!active) {
-      controller.current?.abort();
       setMedia(null);
       setBusy(false);
+      return;
     }
-    return () => controller.current?.abort();
-  }, [active]);
+    const requestController = new AbortController();
+    setBusy(true);
+    setNotice("");
+    void request<ShortPlayback>(`shorts/${video.id}/playback`, {
+      signal: requestController.signal,
+    }).then((data) => {
+      if (!requestController.signal.aborted) setMedia(data);
+    }).catch((err) => {
+      if (!requestController.signal.aborted) setNotice(activityError(err));
+    }).finally(() => {
+      if (!requestController.signal.aborted) setBusy(false);
+    });
+    return () => requestController.abort();
+  }, [active, playbackAttempt, request, video.id]);
 
   const track = (kind: string, listingId?: number) => {
     void request(`shorts/${video.id}/events`, {
@@ -486,27 +498,6 @@ function ShortCard({ video, active }: { video: Short; active: boolean }) {
       body: { kind, listingId },
     }).catch(() => {});
   };
-
-  async function open() {
-    controller.current?.abort();
-    const requestController = new AbortController();
-    controller.current = requestController;
-    setBusy(true);
-    setNotice("");
-    try {
-      const data = await request<ShortPlayback>(`shorts/${video.id}/playback`, {
-        signal: requestController.signal,
-      });
-      if (!requestController.signal.aborted) {
-        setMedia(data);
-        track("open");
-      }
-    } catch (err) {
-      if (!requestController.signal.aborted) setNotice(activityError(err));
-    } finally {
-      if (!requestController.signal.aborted) setBusy(false);
-    }
-  }
 
   return (
     <article
@@ -532,18 +523,16 @@ function ShortCard({ video, active }: { video: Short; active: boolean }) {
             key={media.manifest}
             media={media}
             title={`Short by ${video.displayName}`}
-            onPlay={() => track("play")}
+            onPlay={() => { track("open"); track("play"); }}
             onEnded={() => track("complete")}
           />
         ) : (
           <div className="grid h-[min(43dvh,360px)] place-items-center rounded-xl bg-black text-white">
-            <button
-              className={activityButton}
-              disabled={busy || !active}
-              onClick={() => void open()}
-            >
-              {busy ? "Loading video…" : "Open video"}
-            </button>
+            {active && !busy ? (
+              <button type="button" className={activityButton} onClick={() => setPlaybackAttempt((value) => value + 1)}>
+                Retry loading video
+              </button>
+            ) : active ? <p role="status">Loading preview…</p> : null}
           </div>
         )}
         {video.products.some((product) => product?.available) && (

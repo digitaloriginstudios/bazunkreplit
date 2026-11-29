@@ -1,3 +1,4 @@
+import { logger } from "./logger.js";
 import { shortPlayback } from "./shortStream.js";
 
 export type ShortScreeningResult = "clear" | "flagged" | "unavailable";
@@ -44,12 +45,18 @@ export async function moderateShortFrames(description: string, frames: Buffer[])
       body: JSON.stringify({ model: "omni-moderation-latest", input: [{ type: "text", text: description }, ...frames.map((frame) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${frame.toString("base64")}` } }))] }),
       signal: AbortSignal.timeout(12_000),
     });
-    if (!response.ok) return "unavailable";
-    const { results } = await response.json() as { results?: { flagged?: boolean }[] };
-    if (!Array.isArray(results) || results.length !== 1 || typeof results[0]?.flagged !== "boolean")
+    if (!response.ok) {
+      logger.warn({ status: response.status }, "Short screening provider rejected the request");
       return "unavailable";
+    }
+    const { results } = await response.json() as { results?: { flagged?: boolean }[] };
+    if (!Array.isArray(results) || results.length !== 1 || typeof results[0]?.flagged !== "boolean") {
+      logger.warn("Short screening provider returned an invalid result");
+      return "unavailable";
+    }
     return results[0].flagged ? "flagged" : "clear";
   } catch {
+    logger.warn("Short screening provider or frame retrieval was unavailable");
     return "unavailable";
   }
 }
@@ -60,6 +67,7 @@ export async function screenShort(uid: string, duration: number, description: st
     const { thumbnail } = await shortPlayback(uid);
     return await moderateShortFrames(description, await Promise.all(sampleFractions.map((fraction) => getFrame(thumbnail, duration * fraction))));
   } catch {
+    logger.warn("Short screening provider or frame retrieval was unavailable");
     return "unavailable";
   }
 }
