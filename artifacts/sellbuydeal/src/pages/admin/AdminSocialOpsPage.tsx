@@ -1,6 +1,13 @@
 import { SocialRolloutControls } from "./SocialRolloutControls";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Link } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
+import {
+  readSocialOpsLocation,
+  socialContentKinds,
+  socialOpsHref,
+  socialOpsPanels,
+  type SocialContentKind,
+} from "./socialOpsNavigation";
 import { AdminLayout } from "./AdminLayout";
 import { useAdmin } from "@/context/AdminContext";
 import {
@@ -54,8 +61,6 @@ type Signal = {
   status: string | null;
   createdAt: string;
 };
-type Panel =
-  "overview" | "content" | "profiles" | "copyright" | "commissions" | "media";
 type Request = <T>(
   path?: string,
   method?: string,
@@ -63,14 +68,6 @@ type Request = <T>(
   signal?: AbortSignal,
 ) => Promise<T>;
 
-const panels = [
-  ["overview", "Overview"],
-  ["content", "Content"],
-  ["profiles", "Profile reports"],
-  ["copyright", "Copyright"],
-  ["commissions", "Commission signals"],
-  ["media", "Stream usage"],
-] as const;
 const readableCount = (value: number) =>
   new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 }).format(value);
 const panel = "space-y-3 rounded-xl border bg-card p-4 text-card-foreground";
@@ -251,16 +248,6 @@ function OpsOverview({ request }: { request: Request }) {
   );
 }
 
-const contentKinds = [
-  ["posts", "Feed posts"],
-  ["shorts", "Shorts and unboxings"],
-  ["stories", "Stories"],
-  ["polls", "Polls"],
-  ["collections", "Public collections"],
-  ["creatorPosts", "Creator posts"],
-  ["creators", "Creator storefronts"],
-] as const;
-type ContentKind = (typeof contentKinds)[number][0];
 type ContentRow = {
   id: string;
   title: string;
@@ -269,8 +256,8 @@ type ContentRow = {
   username: string;
 };
 
-function contentLink(kind: ContentKind, id: string) {
-  const links: Partial<Record<ContentKind, string>> = {
+function contentLink(kind: SocialContentKind, id: string) {
+  const links: Partial<Record<SocialContentKind, string>> = {
     posts: "/social?post=",
     shorts: "/social/shorts?video=",
     stories: "/social?story=",
@@ -281,11 +268,13 @@ function contentLink(kind: ContentKind, id: string) {
   return links[kind] ? links[kind] + encodeURIComponent(id) : null;
 }
 
-function ContentInventory({ request }: { request: Request }) {
-  const [kind, setKind] = useState<ContentKind>("posts");
+function ContentInventory({ request, kind }: { request: Request; kind: SocialContentKind }) {
+  const [, navigate] = useLocation();
   const [input, setInput] = useState("");
   const [username, setUsername] = useState("");
-  const [page, setPage] = useState(0);
+  const [pagination, setPagination] = useState({ kind, page: 0 });
+  const page = pagination.kind === kind ? pagination.page : 0;
+  const setPage = (page: number) => setPagination({ kind, page });
   const { data, error, busy } = useLoaded<{
     items: ContentRow[];
     next: number | null;
@@ -310,11 +299,10 @@ function ContentInventory({ request }: { request: Request }) {
             className={activityField}
             value={kind}
             onChange={(event) => {
-              setPage(0);
-              setKind(event.target.value as ContentKind);
+              navigate(socialOpsHref("content", event.target.value as SocialContentKind));
             }}
           >
-            {contentKinds.map(([value, label]) => (
+            {socialContentKinds.map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
               </option>
@@ -611,7 +599,7 @@ function MediaUsage({ request }: { request: Request }) {
 
 export function AdminSocialOpsPage() {
   const request = useOpsRequest();
-  const [selected, setSelected] = useState<Panel>("overview");
+  const { panel: selected, kind } = readSocialOpsLocation(useSearch());
   return (
     <AdminLayout>
       <section className="mx-auto max-w-5xl space-y-4 p-4">
@@ -620,23 +608,24 @@ export function AdminSocialOpsPage() {
           className="flex flex-wrap gap-2"
           aria-label="Social operations sections"
         >
-          {panels.map(([value, label]) => (
-            <button
+          {socialOpsPanels.map(([value, label]) => (
+            <Link
               className={activityButton}
-              aria-pressed={selected === value}
+              aria-current={selected === value ? "page" : undefined}
               key={value}
-              onClick={() => setSelected(value)}
+              href={socialOpsHref(value)}
             >
               {label}
-            </button>
+            </Link>
           ))}
         </nav>
         {selected === "overview" && <OpsOverview request={request} />}
-        {selected === "content" && <ContentInventory request={request} />}
+        {selected === "content" && <ContentInventory request={request} kind={kind} />}
         {selected === "profiles" && <ProfileQueue request={request} />}
         {selected === "copyright" && <CopyrightQueue request={request} />}
         {selected === "commissions" && <CommissionQueue request={request} />}
         {selected === "media" && <MediaUsage request={request} />}
+        {selected === "settings" && <SocialRolloutControls />}
       </section>
     </AdminLayout>
   );

@@ -1,6 +1,6 @@
 # Bazunk Social operations
 
-Open **Content → Social operations** in Bazunk admin. The overview shows open profile and video reports, uploads, recent plays, placements and feature-flag status. It links to existing account, video, placement and commission tools. The Content tab lists Social content by type and creator username. Public collections appear in the inventory; private collections and wishlists remain private.
+Open **Bazunk Social** in the sidebar in Bazunk admin. The overview shows open profile and video reports, uploads, recent plays, placements and feature-flag status. It links to existing account, video, placement and commission tools. The Content tab lists Social content by type and creator username. Public collections appear in the inventory; private collections and wishlists remain private.
 
 Use the switches in Social rollout to change individual flags. **Turn all on** and **Turn all off** apply every Social flag in one transaction in the displayed environment. Each changed flag gets an audit entry. History and rollback are available in Feature Toggles.
 

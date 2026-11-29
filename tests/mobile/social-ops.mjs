@@ -197,17 +197,32 @@ try {
     assert.equal(await feed.getAttribute("aria-checked"), "false");
     await page
       .getByRole("navigation", { name: "Social operations sections" })
-      .getByRole("button", { name: "Content", exact: true })
+      .getByRole("link", { name: "Content", exact: true })
       .click();
     await page.getByText("A product tip").waitFor();
-    await page
-      .getByRole("button", { name: "Profile reports", exact: true })
-      .click();
+    const adminNav = page.getByRole("navigation", { name: "Bazunk admin navigation" });
+    const menu = page.getByRole("button", { name: "Open admin menu" });
+    if (viewport.width < 1024) await menu.click();
+    const submenu = adminNav.getByRole("button", { name: "Toggle Bazunk Social submenu" });
+    assert.equal(await submenu.getAttribute("aria-expanded"), "true");
+    await submenu.click();
+    assert.equal(await submenu.getAttribute("aria-expanded"), "false");
+    await submenu.click();
+    const polls = adminNav.getByRole("button", { name: "Polls", exact: true });
+    await polls.click();
+    await page.waitForURL("**/admin/social-ops?panel=content&kind=polls");
+    assert.equal(await page.getByLabel("Content type").inputValue(), "polls");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    assert.equal(await page.getByLabel("Content type").inputValue(), "polls");
+    if (viewport.width < 1024) await menu.click();
+    assert.equal(await polls.getAttribute("aria-current"), "page");
+    await adminNav.getByRole("button", { name: "Profile reports", exact: true }).click();
+    await page.waitForURL("**/admin/social-ops?panel=profiles");
     await page.getByLabel("Review note").fill("Reviewed test case.");
     await page.getByRole("button", { name: "Record review" }).click();
     await page.getByText("No open profile reports on this page.").waitFor();
     await page
-      .getByRole("button", { name: "Stream usage", exact: true })
+      .getByRole("link", { name: "Stream usage", exact: true })
       .click();
     await page.getByText("0 minutes delivered", { exact: true }).waitFor();
     await page.getByText("Unavailable", { exact: true }).waitFor();
