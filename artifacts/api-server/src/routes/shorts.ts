@@ -142,16 +142,16 @@ shorts.post("/upload", async (req, res) => {
     !caption ||
     !ids ||
     (kind === "unboxing" && (!order || ids.length)) ||
-    Buffer.byteLength(track) > 64_000 ||
-    !/^WEBVTT(?:[ \t][^\r\n]*)?\r?\n/.test(track) ||
-    !track.includes(" --> ") ||
+    (track !== "" && (Buffer.byteLength(track) > 64_000 ||
+      !/^WEBVTT(?:[ \t][^\r\n]*)?\r?\n/.test(track) ||
+      !track.includes(" --> "))) ||
     !Number.isInteger(size) ||
     size < 1 ||
     size > 100_000_000
   ) {
     return void res.status(400).json({
       error:
-        "Add a video up to 100 MB, a description and an English WebVTT captions file. Unboxings require an eligible order.",
+        "Add a video up to 100 MB and a description. Unboxings require an eligible order.",
     });
   }
   const visibility = ids.length ? await categoryVisibility() : sql`TRUE`;
@@ -186,7 +186,7 @@ shorts.post("/upload", async (req, res) => {
     }
     const reserved =
       await tx.execute(sql`INSERT INTO social_shorts(id, author_id, kind, order_id, caption, caption_vtt)
-      VALUES (${id}, ${viewer}, ${kind}, ${order}, ${caption}, ${track}) ON CONFLICT DO NOTHING RETURNING id`);
+      VALUES (${id}, ${viewer}, ${kind}, ${order}, ${caption}, ${track || null}) ON CONFLICT DO NOTHING RETURNING id`);
     if (!reserved.rows.length) return "duplicate";
     if (ids.length)
       await tx.execute(sql`INSERT INTO social_short_products(short_id, listing_id)
@@ -355,7 +355,7 @@ admin.patch("/:id", async (req, res) => {
       status: string;
       approved: boolean;
     }>(sql`
-      SELECT s.status, s.stream_uid IS NOT NULL AND s.captions_ready AND NOT owner.banned AND ${verifiedShort} AS approved
+      SELECT s.status, s.stream_uid IS NOT NULL AND (s.caption_vtt IS NULL OR s.captions_ready) AND NOT owner.banned AND ${verifiedShort} AS approved
       FROM social_shorts s JOIN users owner ON owner.id = s.author_id WHERE s.id = ${id} FOR UPDATE OF s`);
     const video = lock.rows[0];
     if (!video) return null;
