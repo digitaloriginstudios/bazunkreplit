@@ -285,11 +285,12 @@ router.all("/social/posts/:id/:action", async (req, res, next) => {
     if (!profiles.rows.some((profile) => profile.user_id === viewer))
       return "profile";
     const post = await tx.execute(sql`
-      SELECT p.id ${visiblePost(viewer)} AND p.id = ${id} FOR KEY SHARE OF p
+      SELECT p.id, profile.account_settings->> 'disableComments' AS "commentsDisabled" ${visiblePost(viewer)} AND p.id = ${id} FOR KEY SHARE OF p
     `);
     if (!post.rows.length) return "missing";
 
     if (commenting) {
+      if (post.rows[0]?.commentsDisabled === "true") return "comments_disabled";
       await tx.execute(
         sql`INSERT INTO social_post_comments (post_id, author_id, body) VALUES (${id}, ${viewer}, ${body})`,
       );
@@ -314,6 +315,7 @@ router.all("/social/posts/:id/:action", async (req, res, next) => {
     return void res
       .status(403)
       .json({ error: "Set up your social profile first." });
+  if (result === "comments_disabled") return void res.status(403).json({error:"Comments are disabled on this post."});
   if (result === "missing")
     return void res.status(404).json({ error: "Post unavailable." });
   res.sendStatus(commenting ? 201 : 204);
