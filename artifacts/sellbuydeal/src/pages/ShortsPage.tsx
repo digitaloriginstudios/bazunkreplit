@@ -10,6 +10,7 @@ import {
 } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { Navbar } from "@/components/Navbar";
+import { ShortEngagement } from "@/components/ShortEngagement";
 import { ShortPlayer, type ShortPlayback } from "@/components/ShortPlayer";
 import {
   activityButton,
@@ -23,6 +24,8 @@ import {
 
 type Kind = "short" | "unboxing";
 type Short = {
+  liked?: boolean;
+  likeCount?: number;
   sponsor?: string | null;
   id: string;
   caption: string;
@@ -551,6 +554,8 @@ function ShortCard({ video, active }: { video: Short; active: boolean }) {
         )}
       </div>
       <p className="whitespace-pre-wrap break-words text-sm">{video.caption}</p>
+      <ShortEngagement key={video.id} id={video.id}
+        initial={{ liked: video.liked ?? false, likeCount: video.likeCount ?? 0 }} />
       <div className="flex flex-wrap gap-2">
         <button
           className={activityButton}
