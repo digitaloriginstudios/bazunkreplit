@@ -291,4 +291,14 @@ router.get("/social/account/export", async (req, res) => {
   res.json({ exportedAt: new Date().toISOString(), profile: profile.rows[0] ?? null, posts: posts.rows, comments: comments.rows, likes: likes.rows, saves: saves.rows, following: follows.rows, blocks: blocks.rows });
 });
 
+router.get("/social/account/activity", async (req, res) => {
+  const userId = await profileOwner(req, res);
+  if (!userId) return;
+  const [posts, comments] = await Promise.all([
+    db.execute(sql`SELECT id::text, body, created_at AS "createdAt" FROM social_posts WHERE author_id = ${userId} ORDER BY id DESC LIMIT 100`),
+    db.execute(sql`SELECT id::text, post_id::text AS "postId", body FROM social_post_comments WHERE author_id = ${userId} ORDER BY id DESC LIMIT 100`)
+  ]);
+  res.json({ posts: posts.rows, comments: comments.rows });
+});
+
 export default router;
