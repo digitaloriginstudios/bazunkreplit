@@ -2,7 +2,7 @@ import { paidOrder, verifiedShort } from "../lib/shortEligibility.js";
 import { logger } from "../lib/logger.js";
 import { featureEnabled } from "../lib/featureFlags.js";
 import { randomUUID } from "node:crypto";
-import { Router, type Response } from "express";
+import { Router, type Request, type Response } from "express";
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import { recordAdminAudit } from "../lib/adminAudit.js";
@@ -36,6 +36,32 @@ function visible(viewer: string) {
     WHERE s.status = 'published' AND NOT owner.banned AND ${socialUnblocked(viewer, author)} AND ${verifiedShort}`;
 }
 
+const commentId = (value: unknown): value is string =>
+  typeof value === "string" && /^[1-9][0-9]{0,17}$/.test(value);
+const commentsPageSize = 20;
+
+function shortLikeFields(viewer: string) {
+  return sql`EXISTS (SELECT 1 FROM social_short_likes l
+      WHERE l.short_id = s.id AND l.user_id = ${viewer}) AS liked,
+    (SELECT count(*)::int FROM social_short_likes l JOIN users liker ON liker.id = l.user_id
+      WHERE l.short_id = s.id AND NOT liker.banned
+      AND ${socialUnblocked(viewer, sql`l.user_id`)} ) AS "likeCount"`;
+}
+
+async function engagementViewer(req: Request, res: Response, feature: "social_likes" | "social_comments") {
+  const viewer = await profileOwner(req, res);
+  if (!viewer) return null;
+  if (!(await featureEnabled(feature))) {
+    res.status(503).json({ error: "This action is temporarily unavailable." });
+    return null;
+  }
+  if (!socialActivityId.test(String(req.params.id))) {
+    res.sendStatus(404);
+    return null;
+  }
+  return viewer;
+}
+
 function providerUnavailable(res: Response) {
   res.status(503).json({
     error: "The video provider is temporarily unavailable. Try again shortly.",
@@ -60,9 +86,12 @@ shorts.get("/", async (req, res) => {
   )
     return void res.sendStatus(400);
   const visibility = await categoryVisibility();
-  const sponsored = await featureEnabled("social_placements");
+  const [sponsored, likes] = await Promise.all([
+    featureEnabled("social_placements"), featureEnabled("social_likes"),
+  ]);
   const { rows } = await db.execute(sql`
     SELECT s.id, s.caption, ${socialSponsor(sponsored, "short", sql`s.id`)} AS sponsor, s.kind, p.username, p.display_name AS "displayName",
+      ${likes ? shortLikeFields(viewer) : sql`false AS liked, 0 AS "likeCount"`},
       ARRAY(SELECT ${socialProduct(visibility)} FROM social_short_products sp
         JOIN listings ON listings.id = sp.listing_id WHERE sp.short_id = s.id ORDER BY sp.listing_id) AS products
     FROM social_shorts s JOIN users owner ON owner.id = s.author_id
@@ -264,6 +293,88 @@ shorts.get("/:id/playback", async (req, res) => {
   } catch {
     providerUnavailable(res);
   }
+});
+
+shorts.all("/:id/like", async (req, res, next) => {
+  if (req.method !== "PUT" && req.method !== "DELETE") return next();
+  const viewer = await engagementViewer(req, res, "social_likes");
+  if (!viewer) return;
+  const id = String(req.params.id);
+  const target = sql`SELECT s.id ${visible(viewer)} AND s.id = ${id}`;
+  await (req.method === "PUT"
+    ? db.execute(sql`
+        INSERT INTO social_short_likes(short_id, user_id)
+        SELECT s.id, ${viewer} ${visible(viewer)} AND s.id = ${id}
+          AND EXISTS (SELECT 1 FROM social_profiles WHERE user_id = ${viewer})
+        ON CONFLICT DO NOTHING`)
+    : db.execute(sql`DELETE FROM social_short_likes
+        WHERE user_id = ${viewer} AND short_id IN (${target})`));
+  const { rows: [state] } = await db.execute<{ liked: boolean; likeCount: number; hasProfile: boolean }>(sql`
+    SELECT ${shortLikeFields(viewer)},
+      EXISTS (SELECT 1 FROM social_profiles WHERE user_id = ${viewer}) AS "hasProfile"
+    ${visible(viewer)} AND s.id = ${id}`);
+  if (!state) return void res.sendStatus(404);
+  if (req.method === "PUT" && !state.hasProfile) {
+    return void res.status(403).json({ error: "Set up your Social profile to like Shorts." });
+  }
+  res.json({ liked: state.liked, likeCount: state.likeCount });
+});
+
+shorts.get("/:id/comments", async (req, res) => {
+  const viewer = await engagementViewer(req, res, "social_comments");
+  if (!viewer) return;
+  const { before } = req.query;
+  if (before !== undefined && !commentId(before)) return void res.sendStatus(400);
+  const { rows: [result] } = await db.execute<{ comments: { id: string }[] }>(sql`
+    SELECT ARRAY(
+      SELECT json_build_object('id', c.id::text, 'username', cp.username, 'body', c.body,
+        'own', c.author_id = ${viewer})
+      FROM social_short_comments c JOIN social_profiles cp ON cp.user_id = c.author_id
+        JOIN users commenter ON commenter.id = c.author_id
+      WHERE c.short_id = s.id AND NOT commenter.banned
+        AND ${socialUnblocked(viewer, sql`c.author_id`)}
+        AND NOT EXISTS (SELECT 1 FROM social_blocks b WHERE
+          (b.blocker_id = s.author_id AND b.blocked_id = c.author_id) OR
+          (b.blocked_id = s.author_id AND b.blocker_id = c.author_id))
+        ${before ? sql`AND c.id < ${before}` : sql.empty()}
+      ORDER BY c.id DESC LIMIT ${commentsPageSize + 1}
+    ) AS comments ${visible(viewer)} AND s.id = ${req.params.id}`);
+  if (!result) return void res.sendStatus(404);
+  const comments = result.comments.slice(0, commentsPageSize);
+  res.json({ comments, next: result.comments.length > commentsPageSize ? comments.at(-1)?.id : null });
+});
+
+shorts.post("/:id/comments", async (req, res) => {
+  const viewer = await engagementViewer(req, res, "social_comments");
+  if (!viewer) return;
+  const body = socialText(req.body?.body, 500);
+  if (!body) return void res.status(400).json({ error: "Enter a comment of up to 500 characters." });
+  const { rows: [comment] } = await db.execute(sql`
+    WITH created AS (
+      INSERT INTO social_short_comments(short_id, author_id, body)
+      SELECT s.id, ${viewer}, ${body} ${visible(viewer)} AND s.id = ${req.params.id}
+        AND EXISTS (SELECT 1 FROM social_profiles WHERE user_id = ${viewer})
+      RETURNING id, author_id, body
+    )
+    SELECT c.id::text, p.username, c.body, true AS own
+    FROM created c JOIN social_profiles p ON p.user_id = c.author_id`);
+  if (!comment) {
+    const { rows } = await db.execute(sql`SELECT s.id ${visible(viewer)} AND s.id = ${req.params.id}`);
+    if (!rows.length) return void res.sendStatus(404);
+    return void res.status(403).json({ error: "Set up your Social profile to comment." });
+  }
+  res.status(201).json({ comment });
+});
+
+shorts.delete("/:id/comments/:comment", async (req, res) => {
+  const viewer = await engagementViewer(req, res, "social_comments");
+  if (!viewer) return;
+  if (!commentId(req.params.comment)) return void res.sendStatus(404);
+  const { rows } = await db.execute(sql`
+    DELETE FROM social_short_comments c WHERE c.id = ${req.params.comment}
+      AND c.author_id = ${viewer} AND c.short_id = ${req.params.id}
+      RETURNING c.id`);
+  res.sendStatus(rows.length ? 204 : 404);
 });
 
 shorts.post("/:id/events", async (req, res) => {
