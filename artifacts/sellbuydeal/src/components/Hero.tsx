@@ -6,8 +6,7 @@ import {
   ArrowRight, X,
   Smartphone, Shirt, Armchair, Dumbbell, BookOpen, CarFront, Gamepad2, Gem, Package2, ShoppingBag, Camera, Headphones, ShieldCheck, Sparkles, Gift,
 } from "lucide-react";
-import { Link, useLocation } from "wouter";
-import { useAuth } from "@/context/AuthContext";
+import { Link } from "wouter";
 import { useCurrency } from "@/context/CurrencyContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { useState } from "react";
@@ -86,8 +85,6 @@ export function Hero() {
   const { currency, country } = useCurrency();
 
   const { t } = useLanguage();
-  const { user } = useAuth();
-  const [, setLocation] = useLocation();
   const [sellOpen, setSellOpen] = useState(false);
   const [introOpen, setIntroOpen] = useState(false);
   const featureSettings = useRawSettings();
@@ -106,9 +103,6 @@ export function Hero() {
   const visibleSellOptions = SELL_OPTIONS.filter((option) => { const feature = featureForHref(option.href); return !feature || isFeatureEnabled(featureSettings, feature); });
   const visiblePills = PILLS.filter((pill) => { const feature = pill.label === "auctions" ? "auctions" : pill.label === "flashSales" ? "flash_sales" : pill.label === "classifieds" ? "classifieds" : pill.label === "makeOffer" ? "offers" : undefined; return !feature || isFeatureEnabled(featureSettings, feature); });
 
-  function handleSellClick() {
-    setLocation(user ? "/sell/direct" : "/sign-in");
-  }
 
   return (
     <section data-design-home-hero={heroAppearance?"true":"false"} style={sectionStyle(heroAppearance)} className="bz-design-home-hero bz-mockup-hero relative w-full overflow-hidden bg-[#1A1D2E]">
@@ -137,13 +131,13 @@ export function Hero() {
               <Link data-theme-edit="hero_cta_primary" href="/browse" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#F26B21] px-7 py-3 text-base font-bold text-white shadow-lg shadow-orange-950/20 transition-colors hover:bg-[#d95712]">
                 <ShoppingCart className="h-5 w-5" /> {featureSettings.theme_studio_enabled==="true"?featureSettings.hero_cta_primary||"Browse deals":"Browse deals"} <ArrowRight className="h-4 w-4" />
               </Link>
-              <Link data-theme-edit="hero_cta_secondary" href={/\b(sell|list|selling)\b/i.test(featureSettings.theme_studio_enabled==="true"?featureSettings.hero_cta_secondary||"Sell on Bazunk":"Sell on Bazunk") ? (user ? "/sell/direct" : "/sign-in") : "/categories" } className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-white/35 bg-white/10 px-6 py-3 text-base font-semibold text-white transition-colors hover:bg-white/20">
+              <Link data-theme-edit="hero_cta_secondary" href={/\b(sell|list|selling)\b/i.test(featureSettings.theme_studio_enabled==="true"?featureSettings.hero_cta_secondary||"Sell on Bazunk":"Sell on Bazunk") ? "/sell" : "/categories" } className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-white/35 bg-white/10 px-6 py-3 text-base font-semibold text-white transition-colors hover:bg-white/20">
                 {featureSettings.theme_studio_enabled==="true"?featureSettings.hero_cta_secondary||"Sell on Bazunk":"Sell on Bazunk"}
               </Link>
             </div>
             <div className="bz-hero-benefits mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm">
               <Link href="/buyer-protection" className="!text-white hover:!text-orange-200">✓ Buyer Protection on eligible orders</Link>
-              <Link href={user ? "/sell/direct" : "/sign-in"} className="!text-white hover:!text-orange-200">✓ Sell your items on Bazunk</Link>
+              <Link href="/sell" className="!text-white hover:!text-orange-200">✓ Sell your items on Bazunk</Link>
             </div>
             <button type="button" onClick={() => setIntroOpen(true)} className="bz-intro-trigger mt-7 flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left text-sm transition-colors">
               <span><span className="font-extrabold">New to Bazunk?</span> Discover the {currency.symbol}5 introductory credit offer and its conditions.</span>
