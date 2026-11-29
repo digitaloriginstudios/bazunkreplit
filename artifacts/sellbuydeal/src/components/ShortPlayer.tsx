@@ -14,11 +14,13 @@ export function ShortPlayer({
   title,
   onPlay,
   onEnded,
+  preferences,
 }: {
   media: ShortPlayback;
   title: string;
   onPlay?: () => void;
   onEnded?: () => void;
+  preferences?: {videoAutoplay?: boolean; videoMuted?: boolean; videoLoop?: boolean; videoDataSaver?: boolean};
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const [fallback, setFallback] = useState(false);
@@ -47,13 +49,16 @@ export function ShortPlayer({
           setFallback(true);
           return;
         }
-        const hls = new Hls({ enableWebVTT: false });
+        const hls = new Hls({ enableWebVTT: false, autoStartLoad: !preferences?.videoDataSaver, startLevel: preferences?.videoDataSaver ? 0 : -1 });
         destroy = () => hls.destroy();
         hls.on(Hls.Events.ERROR, (_event, data) => {
           if (data.fatal) setFallback(true);
         });
         hls.loadSource(media.manifest);
         hls.attachMedia(node);
+        const start = () => hls.startLoad();
+        if (preferences?.videoDataSaver) node.addEventListener("play", start, {once:true});
+        destroy = () => {node.removeEventListener("play",start);hls.destroy();};
       })
       .catch(() => {
         if (!disposed) setFallback(true);
@@ -62,7 +67,7 @@ export function ShortPlayer({
       disposed = true;
       destroy?.();
     };
-  }, [media.manifest, media.mp4, fallback]);
+  }, [media.manifest, media.mp4, fallback, preferences?.videoDataSaver]);
 
   return fallback && !media.mp4 ? (
     <iframe
@@ -78,7 +83,10 @@ export function ShortPlayer({
       aria-label={title}
       controls
       playsInline
-      preload="metadata"
+      autoPlay={preferences?.videoAutoplay === true && !preferences?.videoDataSaver}
+      muted={preferences?.videoMuted === true}
+      loop={preferences?.videoLoop === true}
+      preload={preferences?.videoDataSaver ? "none" : "metadata"}
       crossOrigin="anonymous"
       poster={media.thumbnail}
       src={media.mp4 ? `${media.mp4}#t=0.001` : undefined}
