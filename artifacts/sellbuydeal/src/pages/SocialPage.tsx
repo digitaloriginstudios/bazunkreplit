@@ -253,6 +253,9 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
             <SocialPeople hasProfile={hasProfile} onRelationshipChange={() => setRelationshipVersion((version) => version + 1)} />
           </details>
           <details name="bazunk-social-settings" className="social-card social-profile-card"><summary className="cursor-pointer text-xl font-bold">Notification preferences</summary><SocialAccountFields kind="notifications" /></details>
+          <details name="bazunk-social-settings" className="social-card social-profile-card"><summary className="cursor-pointer text-xl font-bold">Personalised content filtering</summary><SocialAccountFields kind="content" /></details>
+          <details name="bazunk-social-settings" className="social-card social-profile-card"><summary className="cursor-pointer text-xl font-bold">Advanced video controls</summary><SocialAccountFields kind="video" /></details>
+          <details name="bazunk-social-settings" className="social-card social-profile-card"><summary className="cursor-pointer text-xl font-bold">Social shopping preferences</summary><SocialAccountFields kind="shopping" /></details>
           <SocialTranslationSettings />
           <details name="bazunk-social-settings" className="social-card social-profile-card">
             <summary className="cursor-pointer text-xl font-bold">Activity and personal data</summary>
@@ -429,9 +432,9 @@ function SocialTranslationSettings() {
   </details>;
 }
 
-function SocialAccountFields({kind}:{kind:"profile"|"privacy"|"notifications"}) {
+function SocialAccountFields({kind}:{kind:"profile"|"privacy"|"notifications"|"content"|"video"|"shopping"}) {
   const {getToken}=useAuth();
-  const fields = kind==="profile" ? [["avatarUrl","Profile picture HTTPS URL"],["bannerUrl","Banner HTTPS URL"],["location","Location"],["website","Website HTTPS URL"]] : kind==="privacy" ? [["hideBio","Hide biography"],["hideLocation","Hide location"],["hideWebsite","Hide website"]] : [["notifyFollows","New followers"],["notifyComments","Comments"],["notifyLikes","Likes"],["notifyMentions","Mentions"]];
+  const fields = kind==="profile" ? [["avatarUrl","Profile picture HTTPS URL"],["bannerUrl","Banner HTTPS URL"],["location","Location"],["website","Website HTTPS URL"]] : kind==="privacy" ? [["hideBio","Hide biography"],["hideLocation","Hide location"],["hideWebsite","Hide website"]] : kind==="content" ? [["hideProductPosts","Hide product posts"],["hideTextPosts","Hide posts without products"],["mutedKeywords","Muted keywords (comma separated)"]] : kind==="video" ? [["videoAutoplay","Autoplay videos"],["videoMuted","Start muted"],["videoLoop","Loop videos"],["videoDataSaver","Data saver"]] : kind==="shopping" ? [["shoppingInterests","Shopping interests (comma separated)"],["shoppingFreeDelivery","Prefer free delivery"],["shoppingEco","Prefer eco-friendly products"],["shoppingVerified","Prefer verified sellers"]] : [["notifyFollows","New followers"],["notifyComments","Comments"],["notifyLikes","Likes"],["notifyMentions","Mentions"]];
   const [values,setValues]=useState<Record<string,string|boolean>>({});
   const [ready,setReady]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -457,9 +460,10 @@ function SocialAccountFields({kind}:{kind:"profile"|"privacy"|"notifications"}) 
     }catch(e){setStatus(e instanceof Error?e.message:"Unable to save settings.");}finally{setBusy(false);}
   }}>
     <fieldset disabled={!ready||busy} className="space-y-3">
-      {fields.map(([key,label])=>kind==="profile"?<label key={key} className="block font-medium">{label}<input className="block w-full rounded-lg border bg-background p-2" type={key==="location"?"text":"url"} maxLength={key==="location"?100:2048} value={String(values[key]??"")} onChange={e=>setValues(v=>({...v,[key]:e.target.value}))}/></label>:<label key={key} className="flex items-center gap-3 rounded-lg border p-3"><input type="checkbox" checked={values[key]===true} onChange={e=>setValues(v=>({...v,[key]:e.target.checked}))}/>{label}</label>)}
+      {fields.map(([key,label])=> (kind==="profile"||key==="mutedKeywords"||key==="shoppingInterests")?<label key={key} className="block font-medium">{label}<input className="block w-full rounded-lg border bg-background p-2" type={["avatarUrl","bannerUrl","website"].includes(key)?"url":"text"} maxLength={key==="location"?100:2048} value={String(values[key]??"")} onChange={e=>setValues(v=>({...v,[key]:e.target.value}))}/></label>:<label key={key} className="flex items-center gap-3 rounded-lg border p-3"><input type="checkbox" checked={values[key]===true} onChange={e=>setValues(v=>({...v,[key]:e.target.checked}))}/>{label}</label>)}
       <button className="social-button social-primary" type="submit">{busy?"Saving…":"Save settings"}</button>
     </fieldset>
+    {["content","video","shopping"].includes(kind)&&<p className="text-sm">Preferences are saved; some playback and discovery integrations are pending.</p>}
     {kind==="notifications"&&<p className="text-sm">Preferences are saved; notification delivery integration is pending.</p>}
     <p role="status">{status}</p>
   </form>;
