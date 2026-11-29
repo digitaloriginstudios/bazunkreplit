@@ -1,3 +1,4 @@
+import { paidOrder, verifiedShort } from "../lib/shortEligibility.js";
 import { logger } from "../lib/logger.js";
 import { featureEnabled } from "../lib/featureFlags.js";
 import { randomUUID } from "node:crypto";
@@ -29,13 +30,6 @@ const shorts = Router();
 router.use("/social/shorts", shorts);
 
 const author = sql`s.author_id`;
-const paidOrder = sql`o.status = 'delivered' AND o.delivered_at IS NOT NULL
-  AND left(o.stripe_session_id, 8) = 'cs_live_' AND coalesce(o.refunded_total,0) = 0
-  AND o.seller_email IS NOT NULL AND lower(o.buyer_email) <> lower(o.seller_email)`;
-export const verifiedShort = sql`(s.kind = 'short' OR EXISTS (
-  SELECT 1 FROM orders o JOIN users buyer ON buyer.id = s.author_id
-  WHERE o.id = s.order_id AND lower(o.buyer_email) = lower(buyer.email) AND ${paidOrder}
-))`;
 
 function visible(viewer: string) {
   return sql`FROM social_shorts s JOIN users owner ON owner.id = s.author_id
