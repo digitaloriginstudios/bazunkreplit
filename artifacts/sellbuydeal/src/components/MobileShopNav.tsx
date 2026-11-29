@@ -10,7 +10,7 @@ export function MobileShopNav() {
  const [location] = useLocation();
  const search = useSearch();
  const { isSignedIn, getToken } = useClerkAuth();
- const { openCart, isOpen: cartOpen } = useCart();
+ const { isOpen: cartOpen } = useCart();
  const [unread,setUnread]=useState(0);
  const [moreOpen,setMoreOpen]=useState(false);
  const closeMore=useCallback(()=>setMoreOpen(false),[]);
@@ -63,5 +63,5 @@ export function MobileShopNav() {
      {unread>0&&<span aria-hidden="true" className="absolute right-1 top-0 rounded-full bg-orange-500 px-1.5 py-0.5 text-[11px] leading-none font-black text-white">{unread>99?"99+":unread}</span>}
     </button>
    </div>
-  </nav><HeaderMegaModals kind={moreOpen ? "more" : null} onClose={closeMore} onOpenCart={openCart} /></>;
+  </nav><HeaderMegaModals kind={moreOpen ? "more" : null} onClose={closeMore} /></>;
 }

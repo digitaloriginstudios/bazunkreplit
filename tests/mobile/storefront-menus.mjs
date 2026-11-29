@@ -27,8 +27,15 @@ try {
    await footer.getByRole("button",{name:"More",exact:true}).click();
    const more=page.getByRole("dialog",{name:"More on Bazunk"});
    await more.getByRole("link",{name:/Alerts/}).waitFor();
-   await more.getByRole("button",{name:/Cart/}).waitFor();
+   await more.getByRole("link",{name:/Social/}).waitFor();
+   assert.equal(await more.getByRole("button",{name:/Cart/}).count(),0);
+   assert.equal(await header.getByRole("link",{name:"Social",exact:true}).count(),0);
    await more.getByRole("button",{name:"Close menu"}).click();
+   await page.getByTestId("mobile-floating-cart").click();
+   const cart=page.getByRole("dialog",{name:"Shopping cart"});
+   await cart.waitFor();
+   await page.keyboard.press("Escape");
+   await cart.waitFor({state:"hidden"});
    await header.getByRole("button",{name:"Open menu"}).click();
    const drawer=page.getByRole("dialog",{name:"Mobile navigation"});
    const marketplace=drawer.getByRole("region",{name:"Marketplace"});
@@ -46,6 +53,23 @@ try {
   assert.equal(await page.getByRole("dialog").count(),0);
   await page.getByTestId("sell-hub-direct").click();
   assert.equal(new URL(page.url()).searchParams.get("create"),"direct");
+  let introRequested = false;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/images/flash-sales-intro.png") introRequested = true;
+  });
+  await page.goto(base + "/flash-sales", { waitUntil: "domcontentloaded" });
+  const intro = page.getByRole("region", { name: "Flash Sales introduction" });
+  const heading = page.getByRole("heading", { name: /Bazunk Flash Sales/ });
+  if (width < 1024) {
+    await heading.waitFor();
+    assert.equal(await intro.isVisible(), false);
+    assert.equal(introRequested, false);
+  } else {
+    await intro.waitFor();
+    assert.equal(await heading.isVisible(), false);
+    await intro.getByRole("button", { name: /Reveal the deals/ }).click();
+    await heading.waitFor();
+  }
   console.log("Menu order and explicit Direct Sale selection verified at",width);
   await page.close();
  }

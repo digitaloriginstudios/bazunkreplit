@@ -183,12 +183,14 @@ export function FlashSalesPage() {
     <div className="bz-flash-page min-h-screen flex flex-col text-white">
       <Navbar />
       {showIntro && (
-        <section aria-label="Flash Sales introduction" className="relative isolate flex min-h-[calc(100svh-80px)] items-center justify-center overflow-hidden bg-[#090606]">
-          <img
-            src="/images/flash-sales-intro.png"
-            alt="Bazunk Flash Sales: Hot Deals, Limited Time, Don't Miss Out! Shirtless model opening his jacket."
-            className="block h-auto max-h-[calc(100svh-80px)] w-full object-contain"
-          />
+        <section aria-label="Flash Sales introduction" className="relative isolate hidden min-h-[calc(100svh-80px)] lg:flex items-center justify-center overflow-hidden bg-[#090606]">
+          <picture className="w-full">
+            <source media="(min-width: 1024px)" srcSet="/images/flash-sales-intro.png" />
+            <img
+              alt="Bazunk Flash Sales: Hot Deals, Limited Time, Don't Miss Out! Shirtless model opening his jacket."
+              className="block h-auto max-h-[calc(100svh-80px)] w-full object-contain"
+            />
+          </picture>
           <button
             type="button"
             aria-label="Reveal the deals and enter Flash Sales"
@@ -198,7 +200,7 @@ export function FlashSalesPage() {
           />
         </section>
       )}
-      <div className={showIntro ? "hidden" : "contents"}>
+      <div className={showIntro ? "contents lg:hidden" : "contents"}>
       <header className="bz-market-hero relative overflow-hidden">
         <div className="pointer-events-none absolute -top-24 right-[-8%] h-[260px] w-[380px] rounded-full bg-[#fb29c8]/40 blur-3xl"/>
         <div className="pointer-events-none absolute bottom-[-150px] left-[30%] h-[210px] w-[300px] rounded-full bg-[#00b9ff]/50 blur-3xl"/>

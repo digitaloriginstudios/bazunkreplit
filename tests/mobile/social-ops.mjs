@@ -239,9 +239,9 @@ try {
     await page.goto(origin + "/social", { waitUntil: "domcontentloaded" });
     await page.getByRole("link", { name: "Sign in to join Social" }).waitFor();
     const storefrontHeader = page.locator("nav.bz-mockup-header");
-    await storefrontHeader.getByRole("link", { name: "Social", exact: true }).waitFor();
     if (viewport.width >= 1280) {
       const social = storefrontHeader.getByTestId("link-top-social");
+      await social.waitFor();
       assert.equal(await social.evaluate((link) => link.previousElementSibling?.textContent?.trim()), "Eco");
     }
 

@@ -118,7 +118,7 @@ const MORE_NAV = [
 
 export function Navbar({ watchlistCount, social = false }: { watchlistCount?: number; social?: boolean } = {}) {
   const { user, logout } = useAuth();
-  const { itemCount, openCart } = useCart();
+  const { itemCount, openCart, isOpen: cartOpen } = useCart();
   const { currency, setCurrency, formatPrice, country, setCountry } = useCurrency();
   const { t } = useLanguage();
   const changeCountry = (code: string) => { setCountry(code); changeMarketRegion(code === "US" ? "us" : "uk"); };
@@ -569,11 +569,6 @@ export function Navbar({ watchlistCount, social = false }: { watchlistCount?: nu
               </>
             )}
 
-            {!social && visibleHref("/social") && (
-              <Link href="/social" className="inline-flex min-h-10 shrink-0 items-center rounded-lg px-2 text-sm font-bold text-white hover:bg-white/10 xl:hidden">
-                <MessageSquare size={16} className="mr-1 text-violet-300" aria-hidden="true" /> Social
-              </Link>
-            )}
             {/* Mobile hamburger */}
             <button
               onClick={() => setMobileOpen(true)}
@@ -616,8 +611,17 @@ export function Navbar({ watchlistCount, social = false }: { watchlistCount?: nu
         </>}
       </nav>
 
+      {typeof document !== "undefined" && createPortal(
+        <button type="button" onClick={openCart} aria-haspopup="dialog" aria-expanded={cartOpen}
+          aria-label={`Open shopping cart with ${itemCount} items`} data-testid="mobile-floating-cart"
+          className="bz-mobile-floating-cart fixed right-4 z-[56] flex h-12 w-12 items-center justify-center rounded-full border border-slate-600 bg-[#101d35] text-white shadow-lg hover:bg-[#25456f] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400 md:hidden">
+          <CartHeaderIcon className="h-5 w-5" aria-hidden="true" />
+          {itemCount > 0 && <span aria-hidden="true" className="absolute -right-1 -top-1 rounded-full bg-orange-500 px-1.5 text-xs font-bold text-slate-950">
+            {itemCount > 99 ? "99+" : itemCount}
+          </span>}
+        </button>, document.body)}
       <BuyerProtectionModal open={protectionOpen} onClose={() => setProtectionOpen(false)} />
-      <HeaderMegaModals kind={moreOpen ? "more" : null} onClose={() => setMoreOpen(false)} onOpenCart={openCart} />
+      <HeaderMegaModals kind={moreOpen ? "more" : null} onClose={() => setMoreOpen(false)} />
 
       {/* Render the mobile drawer at document root so page stacking contexts cannot cover it. */}
       {typeof document !== "undefined" && createPortal(

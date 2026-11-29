@@ -4420,3 +4420,13 @@ html,body,#root{font-family:var(--app-font-sans)!important}
     scroll-padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+@media (max-width: 767px) {
+  .bz-mobile-floating-cart {
+    bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+  html:has([data-testid="mobile-shop-nav"]) .bz-mobile-floating-cart,
+  html:has([data-testid="mobile-direct-sale-actions"]) .bz-mobile-floating-cart {
+    bottom: calc(156px + env(safe-area-inset-bottom, 0px));
+  }
+}
