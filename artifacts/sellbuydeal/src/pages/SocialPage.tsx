@@ -255,7 +255,7 @@ export function SocialPage() {
               <Link className="social-dropzone" href="/social/shorts?upload=1">
                 <CloudUpload size={34} aria-hidden="true" />
                 <strong>Upload a vertical video</strong>
-                <span>Up to 90 seconds and 100 MB</span>
+                <span>Up to 90 seconds</span>
                 <span className="social-button social-primary">Choose video</span>
               </Link>
             </section>}

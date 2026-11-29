@@ -60,6 +60,8 @@ autoInstallPeers: false
 
 allowBuilds:
   "@clerk/shared": true
+  '@ffmpeg-installer/linux-x64': false
+  '@ffprobe-installer/linux-x64': false
   esbuild: true
 
 onlyBuiltDependencies:

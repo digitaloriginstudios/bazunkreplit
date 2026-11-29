@@ -27,20 +27,21 @@ async function getFrame(thumbnail: string, time: number) {
     await reader.cancel().catch(() => {});
   }
   if (!bytes) throw new Error("Screening frame was empty");
-  return { type: "image_url", image_url: { url: `data:image/jpeg;base64,${Buffer.concat(chunks).toString("base64")}` } };
+  return Buffer.concat(chunks);
 }
 
-export async function screenShort(uid: string, duration: number, description: string): Promise<ShortScreeningResult> {
-  if (process.env.BAZUNK_SHORTS_EXTERNAL_MODERATION !== "openai-approved") return "unavailable";
+export const shortScreeningEnabled = () =>
+  process.env.BAZUNK_SHORTS_EXTERNAL_MODERATION === "openai-approved" &&
+  Boolean(process.env.OPENAI_API_KEY?.trim());
+
+export async function moderateShortFrames(description: string, frames: Buffer[]): Promise<ShortScreeningResult> {
+  if (!shortScreeningEnabled()) return "unavailable";
   const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) return "unavailable";
   try {
-    const { thumbnail } = await shortPlayback(uid);
-    const frames = await Promise.all(sampleFractions.map((fraction) => getFrame(thumbnail, duration * fraction)));
     const response = await fetch("https://api.openai.com/v1/moderations", {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "omni-moderation-latest", input: [{ type: "text", text: description }, ...frames] }),
+      body: JSON.stringify({ model: "omni-moderation-latest", input: [{ type: "text", text: description }, ...frames.map((frame) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${frame.toString("base64")}` } }))] }),
       signal: AbortSignal.timeout(12_000),
     });
     if (!response.ok) return "unavailable";
@@ -48,6 +49,16 @@ export async function screenShort(uid: string, duration: number, description: st
     if (!Array.isArray(results) || results.length !== 1 || typeof results[0]?.flagged !== "boolean")
       return "unavailable";
     return results[0].flagged ? "flagged" : "clear";
+  } catch {
+    return "unavailable";
+  }
+}
+
+export async function screenShort(uid: string, duration: number, description: string): Promise<ShortScreeningResult> {
+  if (!shortScreeningEnabled()) return "unavailable";
+  try {
+    const { thumbnail } = await shortPlayback(uid);
+    return await moderateShortFrames(description, await Promise.all(sampleFractions.map((fraction) => getFrame(thumbnail, duration * fraction))));
   } catch {
     return "unavailable";
   }

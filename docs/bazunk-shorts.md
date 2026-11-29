@@ -23,3 +23,33 @@ The flags default to off. Validate signed playback, captions, upload CORS and mo
 The worker screens the description and five sampled frames through OpenAI Moderation before automatic publication. External screening is disabled by default. After the owner explicitly approves sharing these inputs with OpenAI, set `BAZUNK_SHORTS_EXTERNAL_MODERATION=openai-approved` and configure `OPENAI_API_KEY` on the API. Flagged videos and videos the service could not screen go to the existing review queue. Reviewers watch the whole video, including audio, before clearing it. Sampled frames and text cannot check every scene, spoken audio, or copyright ownership.
 
 Rehearse in staging with an owner, a separate reporter and an admin. Upload a harmless clip, confirm automatic publication, report it from the second account, and verify the report at **Bazunk Social → Shorts moderation**. Preview the clip, remove it, check that the report leaves the queue and that its public playback link stops working. Repeat with another clip and dismiss the report to verify that the video stays available. Use a clearly labelled test case if rehearsing copyright intake. Check that the worker eventually deletes the source of the removed video.
+
+## R2 MP4 provider
+
+Select R2 by setting these variables on the **Bazunk API** Render service. Keep the bucket private. Use a dedicated Standard-storage bucket and an **Object Read & Write** R2 credential scoped to that bucket.
+
+| Variable | Value |
+| --- | --- |
+| `SHORTS_VIDEO_PROVIDER` | `r2` |
+| `SHORTS_R2_ENDPOINT` | Account S3 API endpoint, `https://<account-id>.r2.cloudflarestorage.com` |
+| `SHORTS_R2_BUCKET` | Private bucket name, without slashes |
+| `SHORTS_R2_ACCESS_KEY_ID` | R2 token's S3 Access Key ID |
+| `SHORTS_R2_SECRET_ACCESS_KEY` | R2 token's S3 Secret Access Key |
+
+Set this CORS policy on the R2 bucket. Add the exact origin of any separate staging storefront that will upload to this bucket.
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://www.bazunk.com", "https://bazunk.com"],
+    "AllowedMethods": ["PUT", "GET", "HEAD"],
+    "AllowedHeaders": ["Content-Type", "If-None-Match", "Range"],
+    "ExposeHeaders": ["ETag", "Content-Range"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+Uploads are write-once via 10-minute signed URLs. The worker validates the original MP4 using FFprobe and uses FFmpeg for five screening frames. It accepts vertical H.264 MP4 (8-bit 4:2:0, optional AAC), up to 90 seconds and 20 MB, with neither dimension above 1920 pixels. Viewing uses five-minute signed MP4 URLs. This path does not transcode or generate adaptive renditions. Cloudflare Stream videos continue using Stream with their existing credentials.
+
+New and retained R2 reservations count against an 8 GB application limit until cleanup. The bucket should only be used for Shorts. Monitor actual R2 storage and request use in Cloudflare because the application limit tracks its own database reservations, including pending uploads, and does not cover other objects or out-of-band changes. No public domain, Workers subscription or event notification is needed.
