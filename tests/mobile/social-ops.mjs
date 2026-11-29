@@ -48,6 +48,7 @@ try {
         return route.fulfill({
           json: {
             feature_social: "true",
+            feature_social_profiles: "true",
             feature_social_shorts: "false",
             feature_social_discovery: "true",
             feature_social_collections: "true",
@@ -236,6 +237,8 @@ try {
       true,
     );
     await page.goto(origin + "/social", { waitUntil: "domcontentloaded" });
+    await page.getByRole("link", { name: "Sign in to join Social" }).waitFor();
+    assert.equal(await page.getByRole("link", { name: "Add captions", exact: true }).count(), 0);
     const nav = page.getByRole("navigation", {
       name: "Bazunk Social navigation",
     });
