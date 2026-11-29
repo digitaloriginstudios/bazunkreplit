@@ -7,9 +7,10 @@ import {
   Plus,
   UserRound,
   Shirt,
+  Settings,
 } from "lucide-react";
 import type { MouseEvent } from "react";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import {
   useRawSettings,
   useSettingsLoaded,
@@ -72,6 +73,7 @@ export function SocialNavigation({
   profileHref = "#social-profile",
 }: { shell?: boolean; createHref?: string; profileHref?: string } = {}) {
   const [location] = useLocation();
+  const search = useSearch();
   const settings = useRawSettings();
   const loaded = useSettingsLoaded();
   if (!loaded || !isFeatureEnabled(settings, "social")) return null;
@@ -85,7 +87,7 @@ export function SocialNavigation({
         .map(({ link, name, icon: Icon }) => {
           const current =
             link === "/social"
-              ? location === link
+              ? location === link && !new URLSearchParams(search).has("settings")
               : location === link || location.startsWith(link + "/");
           return (
             <Link
@@ -100,6 +102,11 @@ export function SocialNavigation({
             </Link>
           );
         })}
+      {isFeatureEnabled(settings, "social_profiles") && (
+        <Link href="/social?settings=profile" aria-current={location === "/social" && new URLSearchParams(search).has("settings") ? "page" : undefined} className={shell ? "social-side-link" : "inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-foreground hover:bg-muted"}>
+          <Settings size={16} aria-hidden="true" /> Social settings
+        </Link>
+      )}
       {shell && <>
         <a href={createHref} onClick={focusComposer} className="social-side-link social-mobile-create"><Plus size={19} aria-hidden="true" /> Create</a>
         <a href={profileHref} onClick={openProfile} className="social-side-link social-mobile-profile"><UserRound size={19} aria-hidden="true" /> Profile</a>
