@@ -2,6 +2,8 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import { featureEnabled } from "../lib/featureFlags.js";
+import { categoryVisibility } from "../lib/listingVisibility.js";
+import { productIds, socialProduct } from "../lib/socialCatalog.js";
 import { profileOwner } from "./social.js";
 
 const router = Router();
@@ -13,6 +15,20 @@ function content(value: unknown, maxLength: number) {
   if (typeof value !== "string") return null;
   const body = value.trim();
   return body && body.length <= maxLength && !body.includes("\0") ? body : null;
+}
+
+const maxPhotoBytes = 1_000_000;
+function postPhoto(input: unknown) {
+  if (typeof input !== "string" || input.length > Math.ceil(maxPhotoBytes / 3) * 4 + 32) return null;
+  const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(input);
+  if (!match || match[2].length % 4 !== 0) return null;
+  const bytes = Buffer.from(match[2], "base64");
+  if (bytes.length > maxPhotoBytes || bytes.length < 16) return null;
+  const type = match[1];
+  const valid = type === "image/jpeg" ? bytes.subarray(0, 3).equals(Buffer.from([255, 216, 255]))
+    : type === "image/png" ? bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+    : bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP";
+  return valid ? { bytes, type } : null;
 }
 
 function unblocked(
@@ -38,7 +54,10 @@ async function postFields(viewer: string) {
     featureEnabled("social_likes"),
     featureEnabled("social_saves"),
   ]);
+  const visibility = await categoryVisibility();
   return sql`p.id::text AS id, p.body, p.created_at AS "createdAt",
+    p.image_type IS NOT NULL AS "hasPhoto",
+    (SELECT ${socialProduct(visibility)} FROM listings WHERE listings.id = p.listing_id) AS product,
     profile.username, profile.display_name AS "displayName", p.author_id = ${viewer} AS own,
     EXISTS (SELECT 1 FROM social_follows WHERE follower_id = ${viewer}
       AND followed_id = p.author_id) AS following,
@@ -100,6 +119,20 @@ router.get("/social/posts/:id", async (req, res) => {
   res.json({ post: rows[0] });
 });
 
+router.get("/social/posts/:id/photo", async (req, res) => {
+  const viewer = await profileOwner(req, res);
+  if (!viewer) return;
+  if (!validId(req.params.id)) return void res.sendStatus(404);
+  const { rows } = await db.execute<{ image_bytes: Buffer; image_type: string }>(sql`
+    SELECT p.image_bytes, p.image_type ${visiblePost(viewer)}
+    AND p.id = ${req.params.id} AND p.image_type IS NOT NULL
+  `);
+  const photo = rows[0];
+  if (!photo) return void res.sendStatus(404);
+  res.set({ "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
+  res.type(photo.image_type).send(photo.image_bytes);
+});
+
 router.post("/social/posts", async (req, res) => {
   const viewer = await profileOwner(req, res);
   if (!viewer) return;
@@ -108,11 +141,25 @@ router.post("/social/posts", async (req, res) => {
     return void res
       .status(400)
       .json({ error: "Enter a post of up to 1,000 characters." });
+  const photo = postPhoto(req.body?.photo);
+  if (req.body?.photo != null && !photo)
+    return void res.status(400).json({ error: "Choose a JPEG, PNG or WebP photo up to 1 MB." });
+  const listingId = req.body?.listingId ?? null;
+  if (listingId !== null && !productIds([listingId], 1, 1))
+    return void res.status(400).json({ error: "Choose an available marketplace product." });
+  const visibility = listingId === null ? sql`TRUE` : await categoryVisibility();
   const { rows } = await db.execute(sql`
-    INSERT INTO social_posts (author_id, body)
-    SELECT user_id, ${body} FROM social_profiles WHERE user_id = ${viewer}
+    INSERT INTO social_posts (author_id, body, image_bytes, image_type, listing_id)
+    SELECT user_id, ${body}, ${photo?.bytes ?? null}, ${photo?.type ?? null}, ${listingId}
+    FROM social_profiles WHERE user_id = ${viewer}
+      ${listingId === null ? sql.empty() : sql`AND EXISTS (
+        SELECT 1 FROM listings WHERE id = ${listingId} AND status = 'active'
+          AND coalesce(quantity, 1) > 0 AND ${visibility}
+      )`}
     RETURNING id::text AS id
   `);
+  if (!rows[0] && listingId !== null)
+    return void res.status(400).json({ error: "The tagged product is unavailable, or you need to set up your Social profile." });
   if (!rows[0])
     return void res
       .status(403)

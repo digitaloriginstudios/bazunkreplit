@@ -114,6 +114,10 @@ async function runAppMigrations() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `, "social_posts");
+  await run(sql`ALTER TABLE social_posts
+    ADD COLUMN IF NOT EXISTS image_bytes BYTEA,
+    ADD COLUMN IF NOT EXISTS image_type TEXT,
+    ADD COLUMN IF NOT EXISTS listing_id INTEGER`, "social_posts_media");
   await run(sql`CREATE INDEX IF NOT EXISTS social_posts_author_idx
     ON social_posts (author_id, id DESC)`, "social_posts_author_idx");
   await run(sql`
