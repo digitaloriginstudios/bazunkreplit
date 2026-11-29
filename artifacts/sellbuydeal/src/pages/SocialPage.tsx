@@ -1,5 +1,5 @@
 import "@/components/social-storefront.css";
-import { Clapperboard, CloudUpload, Settings } from "lucide-react";
+import { Clapperboard, CloudUpload } from "lucide-react";
 import { SocialTrending } from "@/components/SocialMarketplace";
 import { socialApiUrl } from "@/lib/socialApi";
 import { SocialNavigation } from "@/components/SocialNavigation";
@@ -142,9 +142,7 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
           ))}
         </nav>
       )}
-      {!section && ready && hasProfile && <Link className="social-button mb-4" href="/social?settings=profile">
-        <Settings size={16} aria-hidden="true" /> Social settings
-      </Link>}
+
       {!section && ready && feedEnabled && hasProfile && (
         <SocialFeed
           hasProfile={hasProfile}
