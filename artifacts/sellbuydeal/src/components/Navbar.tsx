@@ -116,32 +116,6 @@ const MORE_NAV = [
   { href: "https://data.bazunk.com", label: "Bazunk Data Platform", icon: Database, color: "text-indigo-600", bg: "bg-indigo-50", external: true },
 ];
 
-const MOBILE_NAV_LINKS = [
-  { href: "/social", label: "Social", icon: MessageSquare },
-  { href: "/",            label: "Home",        icon: Home },
-  { href: "/browse",      label: "Shop",        icon: Grid3X3 },
-  { href: "/deal-pilot", label: "DealPilot", icon: Search },
-  { href: "/find-it", label: "Find It", icon: Handshake },
-  { href: "/categories",  label: "Categories",  icon: List },
-  { href: "/rewards", label: "Daily Rewards", icon: Gift },
-  { href: "/dashboard?section=credits", label: "Credits & Milestones", icon: Trophy },
-  { href: "/promotions", label: "Promotions", icon: Zap },
-  { href: "/auctions",    label: "Auctions",    icon: Gavel },
-  { href: "/flash-sales", label: "Flash Sales", icon: Zap },
-  { href: "/live",        label: "Live",        icon: Radio,  live: true },
-  { href: "/swap", label: "Bazunk Swap", icon: Newspaper },
-  { href: "/classifieds", label: "Classifieds", icon: Newspaper },
-  { href: "/sell/direct",  label: "Direct Sale",  icon: Tag },
-  { href: "/bundle",      label: "Bundle Deal", icon: Package },
-  { href: "/offers",      label: "My Offers",   icon: Handshake },
-  { href: "/messages",    label: "Messages",    icon: MessageSquare },
-  { href: "/dashboard",   label: "Dashboard",   icon: LayoutDashboard },
-  { href: "/buyer-protection", label: "Buyer Protection", icon: ShieldCheck },
-  { href: "/importers",        label: "Importers",        icon: ArrowDownToLine },
-  { href: "/support",          label: "Support",          icon: HelpCircle },
-  { href: "/videos",           label: "Promotional Videos", icon: Film },
-];
-
 export function Navbar({ watchlistCount, social = false }: { watchlistCount?: number; social?: boolean } = {}) {
   const { user, logout } = useAuth();
   const { itemCount, openCart } = useCart();
@@ -276,11 +250,6 @@ export function Navbar({ watchlistCount, social = false }: { watchlistCount?: nu
     setLocation("/");
   }
 
-  function navTo(href: string) {
-    setLocation(href);
-    setMobileOpen(false);
-  }
-
   function handleRewardsClick() {
     if (user) {
       setLocation("/dashboard?section=credits");
@@ -301,6 +270,35 @@ export function Navbar({ watchlistCount, social = false }: { watchlistCount?: nu
     { href: "/eco", label: "Eco" },
     { href: "/social", label: "Social" },
   ].filter(x => visibleHref(x.href));
+
+  function closeMenus() {
+    setMobileOpen(false);
+    setUserMenuOpen(false);
+  }
+
+  const accountRow = "flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-slate-700 hover:bg-slate-50";
+  function accountItems(inDrawer: boolean) {
+    return <>
+      <Link href="/dashboard" onClick={closeMenus} className={accountRow}>
+        <LayoutDashboard size={18} aria-hidden="true" /> My Dashboard
+      </Link>
+      <Link href="/offers" onClick={closeMenus} className={accountRow}>
+        <Handshake size={18} aria-hidden="true" /> My Offers
+      </Link>
+      <button type="button" onClick={() => { closeMenus(); setMessageCenterOpen(true); }} className={accountRow}>
+        <MessageSquare size={18} aria-hidden="true" /> Messages
+      </button>
+      <Link href="/sell" onClick={closeMenus} className={accountRow}>
+        <Tag size={18} aria-hidden="true" /> Create Listing
+      </Link>
+      <button type="button" onClick={handleLogout} className={`${accountRow} border-t border-slate-100 !text-red-600`}
+        data-testid={inDrawer ? "mobile-button-logout" : "button-logout"}>
+        <LogOut size={18} aria-hidden="true" /> Sign Out
+      </button>
+    </>;
+  }
+
+  const mobileRow = "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-semibold text-slate-900 hover:bg-orange-50";
 
   return (
     <>
@@ -563,23 +561,7 @@ export function Navbar({ watchlistCount, social = false }: { watchlistCount?: nu
                           <p className="font-semibold text-gray-900 text-sm">{user.name}</p>
                           <p className="text-xs text-gray-600 truncate">{user.email}</p>
                         </div>
-                        <Link href="/dashboard" onClick={() => setUserMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 text-sm text-gray-700 hover:bg-gray-50 transition-colors">
-                          <LayoutDashboard className="w-5 h-5 text-slate-700" /> My Dashboard
-                        </Link>
-                        <Link href="/offers" onClick={() => setUserMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 text-sm text-gray-700 hover:bg-gray-50 transition-colors">
-                          <Handshake className="w-4 h-4 text-gray-600" /> My Offers
-                        </Link>
-                        <button onClick={() => { setUserMenuOpen(false); setMessageCenterOpen(true); }} className="w-full flex items-center gap-3 px-4 py-3 text-sm text-gray-700 hover:bg-gray-50 transition-colors">
-                          <MessageSquare className="w-4 h-4 text-gray-600" /> Messages
-                        </button>
-                        <Link href="/sell/direct" onClick={() => setUserMenuOpen(false)} className="flex items-center gap-3 px-4 py-3 text-sm text-gray-700 hover:bg-gray-50 transition-colors">
-                          <Tag className="w-4 h-4 text-gray-600" /> Create Listing
-                        </Link>
-                        <div className="border-t border-gray-100">
-                          <button onClick={handleLogout} className="w-full flex items-center gap-3 px-4 py-3 text-sm text-red-500 hover:bg-red-50 transition-colors" data-testid="button-logout">
-                            <LogOut className="w-4 h-4" /> Sign Out
-                          </button>
-                        </div>
+                        {accountItems(false)}
                       </motion.div>
                     )}
                   </AnimatePresence>
@@ -635,7 +617,7 @@ export function Navbar({ watchlistCount, social = false }: { watchlistCount?: nu
       </nav>
 
       <BuyerProtectionModal open={protectionOpen} onClose={() => setProtectionOpen(false)} />
-      <HeaderMegaModals kind={moreOpen ? "more" : null} onClose={() => setMoreOpen(false)} />
+      <HeaderMegaModals kind={moreOpen ? "more" : null} onClose={() => setMoreOpen(false)} onOpenCart={openCart} />
 
       {/* Render the mobile drawer at document root so page stacking contexts cannot cover it. */}
       {typeof document !== "undefined" && createPortal(
@@ -674,74 +656,48 @@ export function Navbar({ watchlistCount, social = false }: { watchlistCount?: nu
                 </button>
               </div>
 
-              {/* Only the brand header and account actions stay fixed; all discovery controls scroll together. */}
-              <nav aria-label="Mobile marketplace links" className="flex-1 min-h-0 overflow-y-auto overscroll-contain py-2" style={{WebkitOverflowScrolling:"touch"}}>
-              <button type="button" onClick={()=>{setMobileOpen(false);setCategoryDrawerOpen(true);}} className="mx-5 my-3 flex min-h-12 items-center justify-between rounded-xl bg-orange-50 px-4 font-bold text-slate-900 border border-orange-200" aria-haspopup="dialog"><span className="flex items-center gap-2"><Grid3X3 className="h-5 w-5 text-orange-600"/> Shop by category</span><ChevronRight className="h-5 w-5"/></button>
+              <nav aria-label="Mobile marketplace links" className="flex-1 min-h-0 space-y-4 overflow-y-auto overscroll-contain px-4 py-4">
+                <button type="button" onClick={() => { closeMenus(); setCategoryDrawerOpen(true); }}
+                  className={`${mobileRow} border border-orange-200 bg-orange-50`} aria-haspopup="dialog">
+                  <Grid3X3 size={18} aria-hidden="true" /> Categories <ChevronRight size={16} className="ml-auto" aria-hidden="true" />
+                </button>
 
-              {/* User info (logged in) */}
-              {user && (
-                <div className="px-5 py-4 border-b border-gray-100 flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-[#3B4FD8] flex items-center justify-center text-white font-bold">
-                    {initial}
-                  </div>
-                  <div>
-                    <p className="font-semibold text-gray-900 text-sm">{user.name}</p>
-                    <p className="text-xs text-gray-600 truncate max-w-[180px]">{user.email}</p>
-                  </div>
-                </div>
-              )}
+                <section aria-labelledby="mobile-shop-heading">
+                  <h2 id="mobile-shop-heading" className="mb-1 px-3 text-xs font-bold uppercase tracking-wide text-slate-500">Marketplace</h2>
+                  {primaryLinks.map(({ href, label }) => (
+                    <Link key={href} href={href} onClick={closeMenus}
+                      aria-current={location === href ? "page" : undefined} className={`${mobileRow} aria-[current=page]:bg-orange-50 aria-[current=page]:text-orange-800`}>
+                      {label} <ChevronRight size={16} className="ml-auto text-slate-400" aria-hidden="true" />
+                    </Link>
+                  ))}
+                </section>
 
-              {/* Rewards banner (guest) */}
-              {!user && (
-                <div className="mx-4 mt-3 mb-1 rounded-xl bg-amber-50 border border-amber-100 px-4 py-3 flex items-center gap-3">
-                  <Trophy className="w-5 h-5 text-amber-500 flex-shrink-0" />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-bold text-amber-800">Earn Rewards</p>
-                    <p className="text-xs text-amber-600">Credits, badges & perks</p>
-                  </div>
-                  <Link
-                    href="/sign-up"
-                    onClick={() => setMobileOpen(false)}
-                    className="text-xs font-bold text-amber-700 bg-amber-100 hover:bg-amber-200 px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap"
-                  >
-                    Join Free
-                  </Link>
-                </div>
-              )}
+                <section aria-labelledby="mobile-help-heading" className="border-t border-slate-100 pt-3">
+                  <h2 id="mobile-help-heading" className="mb-1 px-3 text-xs font-bold uppercase tracking-wide text-slate-500">Help &amp; tools</h2>
+                  <Link href="/support" onClick={closeMenus} className={mobileRow}>Help</Link>
+                  <button type="button" onClick={() => { closeMenus(); setProtectionOpen(true); }} className={mobileRow} aria-haspopup="dialog">Buyer Protection</button>
+                  <Link href="/dashboard?section=watchlist" onClick={closeMenus} className={mobileRow}>Watchlist</Link>
+                  <button type="button" onClick={() => { closeMenus(); setMoreOpen(true); }} className={mobileRow} aria-haspopup="dialog">More</button>
+                  <Link href="/sell" onClick={closeMenus} className={`${mobileRow} bg-orange-50 text-orange-900`}>Sell on Bazunk</Link>
+                </section>
 
-                {/* Rewards link (logged in) */}
-                {user && (
-                  <button
-                    onClick={() => { setLocation("/dashboard?section=credits"); setMobileOpen(false); }}
-                    className="w-full flex items-center gap-3 px-5 py-3.5 text-sm font-semibold text-amber-600 hover:bg-amber-50 transition-colors text-left"
-                    data-testid="mobile-link-rewards"
-                  >
-                    <Trophy className="w-4 h-4 text-amber-500" />
-                    Rewards & Credits
-                    <ChevronRight className="w-3.5 h-3.5 text-amber-300 ml-auto" />
-                  </button>
-                )}
-                {MOBILE_NAV_LINKS.filter(x => visibleHref(x.href)).map(({ href, label, icon: Icon, live }) => (
-                  <button
-                    key={href}
-                    onClick={() => navTo(href)}
-                    className="w-full flex items-center gap-3 px-5 py-3.5 text-base font-medium text-slate-900 hover:bg-orange-50 hover:text-orange-800 transition-colors text-left"
-                    data-testid={`mobile-link-${label.toLowerCase().replace(/\s/g, "-")}`}
-                  >
-                    <Icon className="w-4 h-4 text-gray-600" />
-                    {label}
-                    {live && (
-                      <span className="relative flex h-2 w-2 ml-1">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-75" />
-                        <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500" />
-                      </span>
-                    )}
-                    <ChevronRight className="w-4 h-4 text-slate-500 ml-auto" />
-                  </button>
-                ))}
-              <div className="px-5 py-3 border-t border-gray-100 flex items-center justify-between gap-3 shrink-0">
-                <div className="flex flex-col gap-1 text-xs text-gray-600"><label>{t("country")}<select value={country.code} onChange={e => changeCountry(e.target.value)} className="ml-2 bg-gray-100 rounded-lg p-2 text-base">{MARKET_COUNTRIES.map(c => <option key={c.code} value={c.code}>{c.flag} {c.name}</option>)}</select></label><label>{t("currency")}<select value={currency.code} onChange={e => setCurrency(e.target.value as CurrencyCode)} className="ml-2 bg-gray-100 rounded-lg p-2 text-base">{Object.values(CURRENCIES).map(c => <option key={c.code} value={c.code}>{c.code} {c.symbol}</option>)}</select></label></div>
-              </div>
+                {user && <section aria-labelledby="mobile-account-heading" className="border-t border-slate-100 pt-3">
+                  <h2 id="mobile-account-heading" className="mb-1 px-3 text-xs font-bold uppercase tracking-wide text-slate-500">My account</h2>
+                  {accountItems(true)}
+                </section>}
+
+                <section aria-label="Delivery and currency preferences" className="space-y-2 border-t border-slate-100 px-3 pt-3">
+                  <label className="flex items-center justify-between gap-2 text-sm">{t("country")}
+                    <select value={country.code} onChange={(event) => changeCountry(event.target.value)} className="min-w-0 max-w-[65%] rounded-lg bg-gray-100 p-2">
+                      {MARKET_COUNTRIES.map((item) => <option key={item.code} value={item.code}>{item.flag} {item.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="flex items-center justify-between gap-2 text-sm">{t("currency")}
+                    <select value={currency.code} onChange={(event) => setCurrency(event.target.value as CurrencyCode)} className="min-w-0 max-w-[65%] rounded-lg bg-gray-100 p-2">
+                      {Object.values(CURRENCIES).map((item) => <option key={item.code} value={item.code}>{item.code} · {item.symbol}</option>)}
+                    </select>
+                  </label>
+                </section>
               </nav>
 
               {/* Bottom auth actions */}
@@ -763,17 +719,6 @@ export function Navbar({ watchlistCount, social = false }: { watchlistCount?: nu
                   >
                     Sign In
                   </Link>
-                </div>
-              )}
-              {user && (
-                <div className="shrink-0 bg-white px-5 py-3 border-t border-gray-200">
-                  <button
-                    onClick={handleLogout}
-                    className="w-full flex items-center justify-center gap-2 py-3 rounded-xl border border-red-100 text-red-500 text-sm font-semibold hover:bg-red-50 transition-colors"
-                    data-testid="mobile-button-logout"
-                  >
-                    <LogOut className="w-4 h-4" /> Sign Out
-                  </button>
                 </div>
               )}
             </motion.div>
