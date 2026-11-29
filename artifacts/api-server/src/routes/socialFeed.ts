@@ -90,6 +90,14 @@ router.get("/social/feed", async (req, res) => {
       .json({ error: "This feed is temporarily unavailable." });
   }
 
+  const preferences = await db.execute<{account_settings: Record<string, unknown>}>(sql`SELECT account_settings FROM social_profiles WHERE user_id = ${viewer}`);
+  const prefs = preferences.rows[0]?.account_settings ?? {};
+  const keywords = typeof prefs.mutedKeywords === "string" ? prefs.mutedKeywords.split(",").map(word=>word.trim().toLowerCase()).filter(Boolean).slice(0,50) : [];
+  const personalFilter = mode === "saved" ? sql.empty() : sql`
+    ${prefs.hideProductPosts === true ? sql`AND p.listing_id IS NULL` : sql.empty()}
+    ${prefs.hideTextPosts === true ? sql`AND p.listing_id IS NOT NULL` : sql.empty()}
+    ${sql.join(keywords.map(word=>sql`AND strpos(lower(p.body), ${word}) = 0`),sql` `)}
+  `;
   const filter =
     mode === "following"
       ? sql`AND EXISTS (SELECT 1 FROM social_follows WHERE follower_id = ${viewer} AND followed_id = p.author_id)`
@@ -97,7 +105,7 @@ router.get("/social/feed", async (req, res) => {
         ? sql`AND EXISTS (SELECT 1 FROM social_post_saves WHERE user_id = ${viewer} AND post_id = p.id)`
         : sql.empty();
   const { rows } = await db.execute<{ id: string }>(sql`
-    SELECT ${await postFields(viewer)} ${visiblePost(viewer)} ${filter}
+    SELECT ${await postFields(viewer)} ${visiblePost(viewer)} ${filter} ${personalFilter}
     ${before ? sql`AND p.id < ${before}` : sql.empty()}
     ORDER BY p.id DESC LIMIT ${pageSize + 1}
   `);
