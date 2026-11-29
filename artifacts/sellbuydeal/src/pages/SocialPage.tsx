@@ -105,10 +105,9 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
     }
   }
 
-  async function savePreference(event: FormEvent<HTMLFormElement>) {
+  async function savePreference(event: FormEvent<HTMLFormElement>, key: "defaultFeed" | "defaultShorts") {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const key = section === "feeds" ? "defaultFeed" : "defaultShorts";
     setSaving(true);
     setSaved(false);
     setError("");
@@ -134,15 +133,6 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
   const fieldClass = "w-full rounded-lg border bg-background px-3 py-2";
   return (
     <>
-      {section && ready && hasProfile && (
-        <nav aria-label="Social settings sections" className="mb-4 flex flex-wrap gap-2">
-          {sections.map(([value, label]) => (
-            <Link key={value} className="social-button" aria-current={section === value ? "page" : undefined}
-              href={`/social?settings=${value}`}>{label}</Link>
-          ))}
-        </nav>
-      )}
-
       {!section && ready && feedEnabled && hasProfile && (
         <SocialFeed
           hasProfile={hasProfile}
@@ -150,8 +140,8 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
           defaultMode={profile.defaultFeed}
         />
       )}
-      {(!ready || !hasProfile || section === "profile") && <section id="social-profile" className="social-card social-profile-card">
-        <h2 className="text-xl font-bold">{hasProfile ? "Edit Social profile" : "Set up your Social profile"}</h2>
+      {(!ready || !hasProfile || !!section) && <details open id="social-profile" className="social-card social-profile-card">
+        <summary className="cursor-pointer text-xl font-bold">{hasProfile ? "Profile and identity" : "Set up your Social profile"}</summary>
         {ready && !hasProfile && <p>Choose the username and display name other members will see on your posts and videos.</p>}
         <div className="mt-4">
           {error && (
@@ -161,7 +151,6 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
           )}
           {!ready && !error && <p role="status">Loading profile…</p>}
           {!ready && error && <button type="button" className="social-button" onClick={() => setAttempt((value) => value + 1)}>Retry loading profile</button>}
-          {ready && saved && section === "profile" && <Link className="social-button" href="/social">Go to Social feed</Link>}
           {ready && (
             <form onSubmit={save} className="space-y-4">
               <fieldset disabled={saving} className="space-y-4">
@@ -225,48 +214,48 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
             </form>
           )}
         </div>
-      </section>}
+      </details>}
       {ready && feedEnabled && !hasProfile && !section && (
         <SocialFeed hasProfile={false} relationshipVersion={relationshipVersion} />
       )}
-      {ready && hasProfile && (section === "feeds" || section === "videos") && (
-        <section className="social-card social-profile-card" key={section}>
-          <h2>{section === "feeds" ? "Feed preferences" : "Video preferences"}</h2>
-          {section === "videos" && shortsEnabled && <div className="my-3 flex flex-wrap gap-2">
-            <Link className="social-button" href="/social/shorts?tab=mine">My videos</Link>
-            <Link className="social-button" href="/social/shorts?upload=1">Upload a Short</Link>
-          </div>}
-          {section === "feeds" && !feedEnabled ? <p>The Social feed is currently unavailable.</p>
-            : section === "videos" && !shortsEnabled ? <p>Shorts is currently unavailable.</p>
-            : <form className="space-y-3" onSubmit={savePreference}>
-                <label className="block">
-                  {section === "feeds" ? "Default feed" : "Default Shorts view"}
-                  {section === "feeds" ? <select name="defaultFeed" className={fieldClass} defaultValue={profile.defaultFeed ?? "latest"} disabled={saving}>
-                    <option value="latest">Latest</option>
-                    {followingEnabled && <option value="following">Following</option>}
-                    {savedEnabled && <option value="saved">Saved</option>}
-                  </select> : <select name="defaultShorts" className={fieldClass} defaultValue={profile.defaultShorts ?? "shorts"} disabled={saving}>
-                    <option value="shorts">Shorts</option>
-                    <option value="unboxings">Verified-purchase unboxings</option>
-                  </select>}
-                </label>
-                <button type="submit" className="social-button social-primary" disabled={saving}>Save preference</button>
-              </form>}
+      {ready && hasProfile && section && (
+        <>
+          <details className="social-card social-profile-card">
+            <summary className="cursor-pointer text-xl font-bold">Feed preferences</summary>
+            {feedEnabled ? <form className="mt-4 space-y-3" onSubmit={(event) => savePreference(event, "defaultFeed")}>
+              <label className="block">Default feed
+                <select name="defaultFeed" className={fieldClass} defaultValue={profile.defaultFeed ?? "latest"} disabled={saving}>
+                  <option value="latest">Latest</option>
+                  {followingEnabled && <option value="following">Following</option>}
+                  {savedEnabled && <option value="saved">Saved</option>}
+                </select>
+              </label>
+              <button className="social-button social-primary" disabled={saving}>Save feed preference</button>
+            </form> : <p>The Social feed is currently unavailable.</p>}
+          </details>
+          <details className="social-card social-profile-card">
+            <summary className="cursor-pointer text-xl font-bold">Shorts and videos</summary>
+            {shortsEnabled ? <form className="mt-4 space-y-3" onSubmit={(event) => savePreference(event, "defaultShorts")}>
+              <label className="block">Default Shorts view
+                <select name="defaultShorts" className={fieldClass} defaultValue={profile.defaultShorts ?? "shorts"} disabled={saving}>
+                  <option value="shorts">Shorts</option>
+                  <option value="unboxings">Verified-purchase unboxings</option>
+                </select>
+              </label>
+              <button className="social-button social-primary" disabled={saving}>Save video preference</button>
+            </form> : <p>Shorts is currently unavailable.</p>}
+          </details>
+          <details className="social-card social-profile-card">
+            <summary className="cursor-pointer text-xl font-bold">Privacy and safety</summary>
+            <p className="my-3">Find an account to block it, or manage your blocked accounts.</p>
+            <SocialPeople hasProfile={hasProfile} onRelationshipChange={() => setRelationshipVersion((version) => version + 1)} />
+          </details>
           {error && <p role="alert">{error}</p>}
           {saved && <p role="status">Settings saved.</p>}
-        </section>
+        </>
       )}
-      {ready && hasProfile && section === "privacy" && <section className="social-card social-profile-card">
-        <h2>Privacy</h2>
-        <p>Find an account to block it, or open your blocked accounts list to unblock someone.</p>
-      </section>}
-      {ready && hasProfile && (!section || section === "privacy") && (
-        <SocialPeople
-          hasProfile={hasProfile}
-          onRelationshipChange={() =>
-            setRelationshipVersion((version) => version + 1)
-          }
-        />
+      {ready && hasProfile && !section && (
+        <SocialPeople hasProfile={hasProfile} onRelationshipChange={() => setRelationshipVersion((version) => version + 1)} />
       )}
     </>
   );
@@ -328,7 +317,7 @@ export function SocialPage() {
               )}
             </div>
           </div>
-          <aside aria-label="Create and shop" className="social-right">
+          <aside aria-label="Create and shop" className="social-right" hidden={!!section}>
             {shortsEnabled && <section className="social-card social-short-card" aria-labelledby="social-short-title">
               <h2 id="social-short-title"><Clapperboard aria-hidden="true" /> Upload a Short</h2>
               <p>Share a quick video and tag the products you love.</p>
