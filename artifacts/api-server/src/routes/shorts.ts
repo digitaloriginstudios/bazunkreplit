@@ -1,3 +1,4 @@
+import { logger } from "../lib/logger.js";
 import { featureEnabled } from "../lib/featureFlags.js";
 import { randomUUID } from "node:crypto";
 import { Router, type Response } from "express";
@@ -16,6 +17,8 @@ import {
 } from "../lib/socialCatalog.js";
 import {
   createShortUpload,
+  ShortStreamError,
+  shortStreamConfigIssues,
   deleteShortMedia,
   shortPlayback,
 } from "../lib/shortStream.js";
@@ -154,6 +157,8 @@ shorts.post("/upload", async (req, res) => {
         "Add a video up to 100 MB and a description. Unboxings require an eligible order.",
     });
   }
+  if (shortStreamConfigIssues().length)
+    return void res.status(503).json({ error: "Shorts video uploads are currently unavailable." });
   const visibility = ids.length ? await categoryVisibility() : sql`TRUE`;
   const id = randomUUID();
   const result = await db.transaction(async (tx) => {
@@ -224,7 +229,11 @@ shorts.post("/upload", async (req, res) => {
       sql`UPDATE social_shorts SET stream_uid = ${uid} WHERE id = ${id}`,
     );
     res.status(201).json({ id, uploadUrl: upload.uploadURL });
-  } catch {
+  } catch (error) {
+    const details = error instanceof ShortStreamError
+      ? { reason: error.reason, status: error.status, providerCodes: error.providerCodes }
+      : { reason: error instanceof Error ? error.name : "unknown" };
+    logger.warn(details, "Bazunk Shorts could not reserve a Stream upload");
     if (uid) await deleteShortMedia(uid).catch(() => {});
     await db.execute(
       sql`DELETE FROM social_shorts WHERE id = ${id} AND stream_uid IS NULL`,

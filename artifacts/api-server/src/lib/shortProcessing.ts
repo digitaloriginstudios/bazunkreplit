@@ -5,6 +5,7 @@ import { logger } from "./logger.js";
 import {
   deleteShortMedia,
   shortEncoding,
+  shortStreamConfigIssues,
   shortSeconds,
   uploadMinutes,
   uploadShortCaptions,
@@ -78,7 +79,11 @@ export async function processPendingShorts() {
 }
 
 export function startShortProcessing() {
-  if (!process.env.CLOUDFLARE_STREAM_API_TOKEN) return;
+  const fields = shortStreamConfigIssues();
+  if (fields.length) {
+    logger.warn({ fields }, "Bazunk Shorts Stream configuration is incomplete");
+    return;
+  }
   async function tick() {
     try {
       if (
