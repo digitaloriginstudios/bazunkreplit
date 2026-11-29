@@ -319,7 +319,7 @@ router.patch("/social/account/translation", async (req, res) => {
   if (!rows[0]) return void res.status(403).json({error:"Create a Social profile first."});
   res.json(rows[0]);
 });
-const socialSettingsDefaults = { location: "", website: "", avatarUrl: "", bannerUrl: "", hideBio: false, hideLocation: false, hideWebsite: false, notifyFollows: true, notifyComments: true, notifyLikes: true, notifyMentions: true, hideProductPosts: false, hideTextPosts: false, mutedKeywords: "", videoAutoplay: true, videoMuted: true, videoLoop: true, videoDataSaver: false, shoppingInterests: "", shoppingFreeDelivery: false, shoppingEco: false, shoppingVerified: false };
+const socialSettingsDefaults = { location: "", website: "", avatarUrl: "", bannerUrl: "", hideBio: false, hideLocation: false, hideWebsite: false, notifyFollows: true, notifyComments: true, notifyLikes: true, notifyMentions: true, hideProductPosts: false, hideTextPosts: false, mutedKeywords: "", videoAutoplay: true, videoMuted: true, videoLoop: true, videoDataSaver: false, shoppingInterests: "", shoppingFreeDelivery: false, shoppingEco: false, shoppingVerified: false, disableComments: false };
 router.get("/social/account/settings", async (req,res) => {
  const id=await profileOwner(req,res); if(!id)return;
  const {rows}=await db.execute(sql`SELECT account_settings FROM social_profiles WHERE user_id=${id}`);
