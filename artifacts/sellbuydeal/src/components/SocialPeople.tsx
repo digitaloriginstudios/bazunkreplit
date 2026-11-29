@@ -1,4 +1,5 @@
 import { socialApiUrl } from "@/lib/socialApi";
+import { MapPin, Globe, UserRound, Search } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useAuth } from "@clerk/react";
 import { useFeature } from "@/components/FeatureGate";
@@ -7,6 +8,10 @@ type Person = {
   username: string;
   displayName: string;
   bio: string;
+  avatarUrl?: string | null;
+  bannerUrl?: string | null;
+  location?: string | null;
+  website?: string | null;
   following: boolean;
   own: boolean;
 };
@@ -79,7 +84,7 @@ export function SocialPeople({
     "rounded-lg border px-3 py-2 font-semibold disabled:opacity-60";
   return (
     <section className="mt-5 space-y-4 rounded-2xl border bg-card p-5 sm:p-7">
-      <h2 className="text-xl font-bold">Find people</h2>
+      <h2 className="text-xl font-bold"><Search size={20} className="mr-2 inline text-blue-600" aria-hidden="true" />Find people</h2>
       <form className="flex flex-wrap gap-2" onSubmit={search}>
         <input
           className="min-w-0 flex-1 rounded-lg border bg-background px-3 py-2"
@@ -104,12 +109,16 @@ export function SocialPeople({
       {notice && <p role="status">{notice}</p>}
       {person && (
         <article className="space-y-2 border-t pt-4">
+          {person.bannerUrl && <img src={person.bannerUrl} alt="" referrerPolicy="no-referrer" className="h-28 w-full rounded-xl object-cover" onError={e=>{e.currentTarget.hidden=true;}} />}
+          <div className="flex items-center gap-3"><span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-full bg-blue-100 text-blue-700">{person.avatarUrl ? <img src={person.avatarUrl} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" onError={e=>{e.currentTarget.hidden=true;}} /> : <UserRound aria-hidden="true" />}</span>
           <h3 className="font-bold">
             {person.displayName}{" "}
             <span className="font-normal text-muted-foreground">
               @{person.username}
             </span>
-          </h3>
+          </h3></div>
+          {person.location && <p className="text-sm"><MapPin size={15} className="mr-1 inline text-orange-600" aria-hidden="true" />{person.location}</p>}
+          {person.website && /^https:\/\//i.test(person.website) && <a className="break-all text-sm text-blue-600 underline" href={person.website} target="_blank" rel="noopener noreferrer"><Globe size={15} className="mr-1 inline" aria-hidden="true" />{person.website}</a>}
           {person.bio && <p className="break-words">{person.bio}</p>}
           {!person.own && hasProfile && (
             <div className="flex flex-wrap gap-2">
