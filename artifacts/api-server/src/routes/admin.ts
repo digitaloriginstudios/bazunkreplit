@@ -2002,7 +2002,7 @@ router.post("/admin/listings/category-audits/:id/rollback",requireAdmin,async(re
   await tx.execute(sql`UPDATE category_audit_jobs SET results=(SELECT COALESCE(jsonb_agg(CASE WHEN c.undone_at IS NOT NULL THEN item || jsonb_build_object('approved',false,'approvedAt',NULL,'category',c.before_data->'category','subcategory',c.before_data->'subcategory','currentThird',c.before_data->'thirdSlug','rolledBack',true) ELSE item END ORDER BY ord),'[]'::jsonb) FROM jsonb_array_elements(results) WITH ORDINALITY e(item,ord) LEFT JOIN category_audit_changes c ON c.job_id=${jobId}::uuid AND c.listing_id=(item->>'id')::int),updated_at=now() WHERE id=${jobId}::uuid`);
   return {restored,skipped};
  });
- await recordAdminAudit({req,category:"listings",action:"listings.category-audit-rollback",targetType:"category-audit",targetId:jobId,summary:"Rolled back category audit",after:result});
+ await recordAdminAudit({req,category:"listings",action:"listings.category-audit-rollback",targetType:"category-audit",targetId:String(jobId),summary:"Rolled back category audit",after:result});
  res.json(result);
  }catch(err){logger.error({err},"Category rollback failed");res.status(400).json({error:err instanceof Error?err.message:"Rollback failed"});}
 });
@@ -2082,7 +2082,7 @@ router.post("/admin/category-gap-history/:id/rollback",requireAdmin,async(req,re
  for(const key of keys){const old=before.settings.find((x:any)=>x.key===key);if(old)await tx.execute(sql`UPDATE site_settings SET value=${String(old.value)},updated_at=now() WHERE key=${key}`);else await tx.execute(sql`DELETE FROM site_settings WHERE key=${key}`);}
  }
  await tx.execute(sql`UPDATE category_gap_history SET undone_at=now() WHERE id=${req.params.id}::uuid`);
- });await recordAdminAudit({req,category:"listings",action:"listings.category-gap-rollback",targetType:"category",targetId:req.params.id,summary:"Rolled back category structure"});res.json({updated:true});}catch(err){res.status(409).json({error:err instanceof Error?err.message:"Rollback failed"});}
+ });await recordAdminAudit({req,category:"listings",action:"listings.category-gap-rollback",targetType:"category",targetId:String(req.params.id),summary:"Rolled back category structure"});res.json({updated:true});}catch(err){res.status(409).json({error:err instanceof Error?err.message:"Rollback failed"});}
 });
 router.post("/admin/listings/category-gaps",requireAdmin,async(req,res)=>{
  const {category,subcategory,subcategoryName,thirdName}=req.body||{};
@@ -2357,6 +2357,7 @@ function supplierVideoUrl(value: unknown): string | undefined {
   try { const u = new URL(value.startsWith("//") ? "https:"+value : value);
     if (u.protocol === "https:" && !u.username && !u.password && !u.port && /(^|\.)(alicdn\.com|aliexpress-media\.com|aliexpress\.com)$/i.test(u.hostname) && /\.mp4$/i.test(u.pathname)) return u.href;
   } catch {}
+  return undefined;
 }
 
 // Paginated catalogue enumeration for explicit administrator media refresh.
