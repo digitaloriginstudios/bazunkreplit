@@ -2,6 +2,9 @@ name: Feature toggle and dashboard privacy regression
 on:
   pull_request:
     paths:
+      - 'artifacts/api-server/src/**'
+      - 'artifacts/sellbuydeal/src/**'
+      - 'scripts/feature-enforcement.test.mjs'
       - 'artifacts/sellbuydeal/src/pages/admin/AdminFeatureFlagsPage.tsx'
       - 'artifacts/sellbuydeal/src/pages/DashboardPage.tsx'
       - 'artifacts/api-server/src/routes/adminFeatureControls.ts'
@@ -10,6 +13,9 @@ on:
   push:
     branches: [main]
     paths:
+      - 'artifacts/api-server/src/**'
+      - 'artifacts/sellbuydeal/src/**'
+      - 'scripts/feature-enforcement.test.mjs'
       - 'artifacts/sellbuydeal/src/pages/admin/AdminFeatureFlagsPage.tsx'
       - 'artifacts/sellbuydeal/src/pages/DashboardPage.tsx'
       - 'scripts/feature-toggle-dashboard-privacy.test.mjs'
@@ -25,7 +31,7 @@ jobs:
         with:
           node-version: '22'
       - name: Verify toggle persistence and private sidebar contracts
-        run: node --test scripts/feature-toggle-dashboard-privacy.test.mjs
+        run: node --test scripts/feature-toggle-dashboard-privacy.test.mjs scripts/feature-enforcement.test.mjs
       - uses: pnpm/action-setup@v4
         with:
           version: '10'
