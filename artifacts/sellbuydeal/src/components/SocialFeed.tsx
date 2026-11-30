@@ -15,6 +15,7 @@ import { Link, useSearch } from "wouter";
 import { useFeature } from "@/components/FeatureGate";
 
 type Post = {
+  generatedListing?: boolean;
   id: string;
   username: string;
   displayName: string;
@@ -146,6 +147,7 @@ function SocialPost({
         </time>
         </div>
       </header>
+      {post.generatedListing && <p className="text-xs font-semibold text-muted-foreground">Bazunk listing spotlight</p>}
       <p className="whitespace-pre-wrap break-words">{post.body}</p>
       {post.hasPhoto && <div className="social-photo-wrap">
         <SocialPostPhoto id={post.id} />

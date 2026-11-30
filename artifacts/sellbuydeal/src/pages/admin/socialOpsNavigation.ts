@@ -3,6 +3,7 @@ export const socialOpsPath = "/admin/social-ops";
 export const socialOpsPanels = [
   ["overview", "Overview"],
   ["content", "Content"],
+  ["generator", "Listing generator"],
   ["profiles", "Profile reports"],
   ["copyright", "Copyright"],
   ["commissions", "Commission signals"],

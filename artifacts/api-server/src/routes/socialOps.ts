@@ -6,11 +6,14 @@ import { requireAdmin } from "../middlewares/adminAuth.js";
 import { recordAdminAudit } from "../lib/adminAudit.js";
 import {
   SOCIAL_FEATURES,
+  featureEnabled,
   resolveFeatureValue,
 } from "../lib/featureFlags.js";
 import { copyrightContentPath } from "../lib/socialCopyright.js";
 import { socialMediaUsage } from "../lib/socialMediaUsage.js";
-import { socialActivityId, socialText } from "../lib/socialCatalog.js";
+import { categoryVisibility } from "../lib/listingVisibility.js";
+import { eligibleSocialListing } from "../lib/socialListingPosts.js";
+import { productIds, socialActivityId, socialProduct, socialText } from "../lib/socialCatalog.js";
 import { ensureAffiliateReviewTables } from "./affiliates.js";
 
 const router = Router();
@@ -107,6 +110,72 @@ admin.get("/", async (_req, res) => {
     enabled: resolveFeatureValue(key, values.get(`feature_${key}`)),
   }));
   res.json({ counts, flags });
+});
+
+const maxGeneratedBatch = 10;
+
+admin.get("/listing-generator", async (_req, res) => {
+  const visibility = await categoryVisibility();
+  const { rows } = await db.execute<{ id: number; title: string; product: unknown }>(sql`
+    SELECT listings.id, listings.title, ${socialProduct(visibility)} AS product
+    FROM listings WHERE ${eligibleSocialListing(visibility)}
+    AND NOT EXISTS (SELECT 1 FROM social_posts WHERE generated_listing AND listing_id = listings.id)
+    ORDER BY listings.created_at DESC, listings.id DESC LIMIT ${maxGeneratedBatch}
+  `);
+  res.json({ drafts: rows.map(({ id, title, product }) => ({
+    id,
+    product,
+    body: `Spotlight on Bazunk: ${title.slice(0, 950)}`,
+  })) });
+});
+
+admin.post("/listing-generator", async (req, res) => {
+  const username = socialText(req.body?.username, 24)?.toLowerCase();
+  const drafts = req.body?.drafts;
+  const ids = Array.isArray(drafts) ? productIds(drafts.map(draft => draft?.id), 1, maxGeneratedBatch) : null;
+  if (!username || !ids) {
+    return void res.status(400).json({ error: "Enter a Social username and select up to 10 listings." });
+  }
+  const captions = ids.map((_, index) => socialText(drafts[index]?.body, 1000));
+  if (captions.some(body => !body)) {
+    return void res.status(400).json({ error: "Each selected post needs a caption of up to 1,000 characters." });
+  }
+  if (!(await featureEnabled("social")) || !(await featureEnabled("social_feed"))) {
+    return void res.status(409).json({ error: "Enable Bazunk Social and the feed before publishing." });
+  }
+  const visibility = await categoryVisibility();
+  const values = sql.join(ids.map((id, index) => sql`(${id}::integer, ${captions[index]}::text)`), sql`, `);
+  const { rows: [result] } = await db.execute<{ author: boolean; published: number[] }>(sql`
+    WITH author AS (
+      SELECT profile.user_id FROM social_profiles profile JOIN users account ON account.id = profile.user_id
+      WHERE profile.username = ${username} AND NOT account.banned
+    ), inserted AS (
+      INSERT INTO social_posts (author_id, body, listing_id, generated_listing)
+      SELECT author.user_id, draft.body, listings.id, TRUE
+      FROM (VALUES ${values}) AS draft(id, body)
+      JOIN listings ON listings.id = draft.id CROSS JOIN author
+      WHERE ${eligibleSocialListing(visibility)}
+      ORDER BY listings.id
+      ON CONFLICT (listing_id) WHERE generated_listing DO NOTHING
+      RETURNING listing_id
+    )
+    SELECT EXISTS (SELECT 1 FROM author) AS author,
+      ARRAY(SELECT listing_id FROM inserted) AS published
+  `);
+  if (!result?.author) {
+    return void res.status(400).json({ error: "Enter an active Bazunk Social profile username." });
+  }
+  if (result.published.length) {
+    await recordAdminAudit({
+      req,
+      category: "social",
+      action: "social.listing_posts_generated",
+      targetId: username,
+      summary: "Published Social listing spotlights",
+      after: { listingIds: result.published },
+    });
+  }
+  res.json({ published: result.published, skipped: ids.length - result.published.length });
 });
 
 const inventory = {

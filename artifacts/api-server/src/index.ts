@@ -124,6 +124,9 @@ async function runAppMigrations() {
     ADD COLUMN IF NOT EXISTS image_bytes BYTEA,
     ADD COLUMN IF NOT EXISTS image_type TEXT,
     ADD COLUMN IF NOT EXISTS listing_id INTEGER`, "social_posts_media");
+  await run(sql`ALTER TABLE social_posts ADD COLUMN IF NOT EXISTS generated_listing BOOLEAN NOT NULL DEFAULT FALSE`, "social_posts_generated_listing");
+  await run(sql`CREATE UNIQUE INDEX IF NOT EXISTS social_posts_generated_listing_idx
+    ON social_posts (listing_id) WHERE generated_listing`, "social_posts_generated_listing_idx");
   await run(sql`CREATE INDEX IF NOT EXISTS social_posts_author_idx
     ON social_posts (author_id, id DESC)`, "social_posts_author_idx");
   await run(sql`

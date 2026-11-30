@@ -54,6 +54,25 @@ try {
             feature_social_collections: "true",
           },
         });
+      if (url.pathname === "/api" + ops + "/listing-generator") {
+        assert.equal(request.headers().authorization, "Bearer fixture-admin");
+        if (request.method() === "GET") {
+          return route.fulfill({
+            json: {
+              drafts: [[1, "Lamp"], [2, "Table"]].map(([id, title]) => ({
+                id,
+                body: `Spotlight on Bazunk: ${title}`,
+                product: { id, title, price: "25.00", currency: "GBP", image: null },
+              })),
+            },
+          });
+        }
+        assert.deepEqual(request.postDataJSON(), {
+          username: "bazunk",
+          drafts: [{ id: 1, body: "A warm reading lamp" }],
+        });
+        return route.fulfill({ json: { published: [1], skipped: 0 } });
+      }
       if (url.pathname === "/api/admin/social-rollout") {
         if (request.method() === "GET")
           return route.fulfill({ json: { environment: "staging", readOnly: false, flags: rolloutFlags } });
@@ -201,6 +220,13 @@ try {
       .getByRole("link", { name: "Content", exact: true })
       .click();
     await page.getByText("A product tip").waitFor();
+    await page.getByRole("link", { name: "Listing generator", exact: true }).click();
+    await page.getByRole("button", { name: "Generate previews" }).click();
+    await page.getByLabel("Bazunk publishing profile").fill("@bazunk");
+    await page.getByLabel("Caption for Lamp").fill("A warm reading lamp");
+    await page.getByLabel("Include Table").uncheck();
+    await page.getByRole("button", { name: "Publish selected (1)" }).click();
+    await page.getByRole("status").getByText("Published 1 to the Social feed.").waitFor();
     const adminNav = page.getByRole("navigation", { name: "Bazunk admin navigation" });
     const menu = page.getByRole("button", { name: "Open admin menu" });
     if (viewport.width < 1024) await menu.click();
