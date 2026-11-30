@@ -48,7 +48,7 @@ export async function featureGate(req:Request,res:Response,next:NextFunction){
  const hits=rules.filter(([r])=>r.test(req.path));
  // Gate new activity only; existing balances, claims and order servicing remain accessible.
  if(req.method==="POST" && /^\/listings\/?$/i.test(req.path)) hits.push([/^\/listings$/,"quick_sell"]);
- if(req.method==="POST" && /^\/(?:stripe\/apply-credits|promotions\/apply)\/?$/i.test(req.path)) hits.push([/./,"credits"]);
+ if(req.method==="POST" && /^\/(?:stripe\/checkout|promotions\/apply|rewards\/session\/start)\/?$/i.test(req.path)) hits.push([/./,"credits"]);
  if(req.method==="POST" && /^\/cashback\/payouts\/?$/i.test(req.path)) hits.push([/./,"cashback"]);
  if(req.method==="GET" && /^\/social\/posts\/[^/]+\/?$/i.test(req.path)) hits.push([/./,"social_sharing"]);
  if(/^\/social\/feed\/?$/i.test(req.path)){
