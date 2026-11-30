@@ -815,6 +815,7 @@ router.patch("/listings/:id", async (req, res) => {
     }
 
     const wantsVideo = updates.status === "active" && body.premiumVideo === true;
+    if (wantsVideo && !await featureEnabled("product_video")) { res.status(503).json({error:"Product videos temporarily unavailable",feature:"product_video",disabled:true}); return; }
     const uploadedVideo = wantsVideo && typeof body.videoUploadId === "string" ? body.videoUploadId : null;
     const embed = wantsVideo ? listingVideoEmbed(body.videoUrl) : null;
     if (wantsVideo && (uploadedVideo ? !listingVideoId.test(uploadedVideo) || Boolean(body.videoUrl) : !embed)) {
