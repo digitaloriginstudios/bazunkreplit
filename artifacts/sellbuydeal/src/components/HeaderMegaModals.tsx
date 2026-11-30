@@ -48,7 +48,7 @@ export function HeaderMegaModals({kind,onClose}:{kind:ModalKind|null;onClose:()=
  useEffect(()=>{if(!kind)return;const onKey=(e:KeyboardEvent)=>{if(e.key==="Escape")onClose()};document.addEventListener("keydown",onKey);const old=document.body.style.overflow;document.body.style.overflow="hidden";return()=>{document.removeEventListener("keydown",onKey);document.body.style.overflow=old}},[kind,onClose]);
  if(!kind)return null;
  const TileLink=({item,small=false}:{item:Tile;small?:boolean})=>{const Icon=item.icon;const content=<><Icon className="bz-mega-tile-icon"/><span className="bz-mega-tile-copy"><strong>{item.title}</strong>{item.subtitle&&<small>{item.subtitle}</small>}</span><ChevronRight className="bz-mega-chevron"/></>;const className=`bz-mega-tile bz-mega-${item.tone} ${small?"bz-mega-small":""}`;return item.href.startsWith("https://")?<a href={item.href} target="_blank" rel="noopener noreferrer" onClick={onClose} className={className}>{content}</a>:<Link href={item.href} onClick={onClose} className={className}>{content}</Link>};
- return createPortal(<div className="bz-mega-overlay" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}>
+ return createPortal(<div className={`bz-mega-overlay ${kind === "more" ? "bz-mega-more-overlay" : ""}`} role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}>
   <section role="dialog" aria-modal="true" aria-label={kind==="more"?"More on Bazunk":"Sell on Bazunk"} className={`bz-mega-panel ${kind==="sell"?"bz-mega-sell":""}`}>
    <button type="button" className="bz-mega-close" onClick={onClose} aria-label="Close menu"><X/></button>
    {kind==="more"?<>

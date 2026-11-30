@@ -475,7 +475,7 @@ export function SocialFeed({
   if (saves) modes.push({ id: "saved", label: "Saved" });
 
   return (
-    <section aria-label="Social feed" className="mb-6 space-y-4">
+    <section aria-label="Social feed" className="social-feed-grid mb-6 space-y-4">
       {postId ? (
         <Link href="/social" className="text-sm font-semibold underline">
           Back to feed
@@ -519,7 +519,7 @@ export function SocialFeed({
               {tagging && <SocialProductPicker onClose={() => setTagging(false)} onSelect={(listing) => { setProduct(listing); setTagging(false); }} />}
             </div>
           )}
-          <nav aria-label="Feed filters" className="flex gap-2">
+          <nav aria-label="Feed filters" className="social-feed-filters social-card flex flex-wrap gap-2 p-2">
             {modes.map((item) => (
               <button
                 key={item.id}

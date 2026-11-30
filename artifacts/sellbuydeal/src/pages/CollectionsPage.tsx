@@ -1,8 +1,8 @@
-import { SocialNavigation } from "@/components/SocialNavigation";
+import { Bookmark } from "lucide-react";
+import { SocialLayout } from "@/components/SocialLayout";
 import { useAuth } from "@clerk/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "wouter";
-import { Navbar } from "@/components/Navbar";
 import { useFeature } from "@/components/FeatureGate";
 import {
   CollectionEditor,
@@ -22,14 +22,13 @@ import {
 } from "@/lib/socialCollections";
 
 const origin = "https://www.bazunk.com";
-const layout = "mx-auto min-h-[65vh] max-w-5xl space-y-5 px-4 py-10";
 const signIn = (path: string) =>
   `/sign-in?redirect_url=${encodeURIComponent(path)}`;
 
 function Cover({ url }: { url: string }) {
   return (
     <img
-      className="aspect-[3/1] w-full rounded-xl bg-muted object-cover"
+      className="aspect-[3/2] w-full rounded-xl bg-muted object-cover"
       src={url}
       alt=""
       loading="lazy"
@@ -98,10 +97,7 @@ function CollectionDirectory() {
   }, [load]);
 
   return (
-    <>
-      <Navbar />
-      <main className={layout}>
-        <SocialNavigation />
+    <SocialLayout>
         <header className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="text-3xl font-black">Collections</h1>
           {isSignedIn && profiles && (
@@ -172,12 +168,12 @@ function CollectionDirectory() {
         )}
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {boards.map((board) => (
-            <li key={board.slug} className="rounded-2xl border bg-card p-4">
+            <li key={board.slug} className="social-card p-3">
               <Link
                 href={collectionPath(board.slug)}
                 className="block space-y-2"
               >
-                {board.coverUrl && <Cover url={board.coverUrl} />}
+                {board.coverUrl ? <Cover url={board.coverUrl} /> : <div aria-hidden="true" className="social-cover-fallback"><Bookmark size={28} /></div>}
                 <h2 className="break-words text-lg font-bold">{board.title}</h2>
                 <p className="text-sm text-muted-foreground">
                   @{board.ownerUsername} ·{" "}
@@ -205,8 +201,7 @@ function CollectionDirectory() {
             More collections
           </button>
         )}
-      </main>
-    </>
+    </SocialLayout>
   );
 }
 
@@ -309,10 +304,7 @@ function CollectionDetailView({ slug }: { slug: string }) {
   const editor = owner || board?.role === "editor";
 
   return (
-    <>
-      <Navbar />
-      <main className={layout}>
-        <SocialNavigation />
+    <SocialLayout>
         <Link href="/collections" className="text-sm font-semibold underline">
           All collections
         </Link>
@@ -478,8 +470,7 @@ function CollectionDetailView({ slug }: { slug: string }) {
             </ul>
           </>
         )}
-      </main>
-    </>
+    </SocialLayout>
   );
 }
 
@@ -540,10 +531,7 @@ export function CollectionJoinPage() {
   }
 
   return (
-    <>
-      <Navbar />
-      <main className={layout}>
-        <SocialNavigation />
+    <SocialLayout>
         <h1 className="text-3xl font-black">Wishlist invitation</h1>
         {!token ? (
           <p>Open a wishlist invitation link to join.</p>
@@ -568,7 +556,6 @@ export function CollectionJoinPage() {
             </Link>
           </p>
         )}
-      </main>
-    </>
+    </SocialLayout>
   );
 }

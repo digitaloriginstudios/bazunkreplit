@@ -1,8 +1,7 @@
-import { SocialNavigation } from "@/components/SocialNavigation";
+import { SocialLayout } from "@/components/SocialLayout";
 import { useAuth } from "@clerk/react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useParams } from "wouter";
-import { Navbar } from "@/components/Navbar";
 import {
   activityButton,
   activityError,
@@ -298,7 +297,7 @@ function PollCard({
               )}
               <div className="flex items-center gap-2 text-sm">
                 <progress
-                  className="h-2 flex-1"
+                  className="social-poll-option h-2 flex-1"
                   value={percentage}
                   max={100}
                   aria-label={`Option ${position}: ${percentage}% of votes`}
@@ -458,6 +457,7 @@ function PollContent({ id }: { id?: string }) {
       {!loading && !error && polls.length === 0 && (
         <p className="text-muted-foreground">No polls here yet.</p>
       )}
+      <div className="grid items-start gap-4 lg:grid-cols-2">
       {polls.map((poll) => (
         <PollCard
           key={poll.id}
@@ -474,6 +474,7 @@ function PollContent({ id }: { id?: string }) {
           }}
         />
       ))}
+      </div>
       {next !== null && (
         <button
           className={activityButton}
@@ -494,10 +495,7 @@ export function ProductPollsPage() {
     ? `/social/polls/${encodeURIComponent(id)}`
     : "/social/polls";
   return (
-    <>
-      <Navbar />
-      <main className="mx-auto min-h-[65vh] max-w-3xl space-y-4 px-4 py-10">
-        <SocialNavigation />
+    <SocialLayout>
         {!isLoaded ? (
           <p role="status">Loading…</p>
         ) : isSignedIn ? (
@@ -512,7 +510,6 @@ export function ProductPollsPage() {
             </Link>
           </div>
         )}
-      </main>
-    </>
+    </SocialLayout>
   );
 }

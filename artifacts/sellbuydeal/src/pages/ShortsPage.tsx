@@ -1,6 +1,5 @@
-import "@/components/social-storefront.css";
 import { CloudUpload, Clapperboard, ShoppingBag, ChevronUp, ChevronDown, Flag, Settings } from "lucide-react";
-import { SocialNavigation } from "@/components/SocialNavigation";
+import { SocialLayout } from "@/components/SocialLayout";
 import { useAuth } from "@clerk/react";
 import {
   useCallback,
@@ -9,7 +8,6 @@ import {
   useState,
 } from "react";
 import { Link, useLocation, useSearch } from "wouter";
-import { Navbar } from "@/components/Navbar";
 import { ShortEngagement } from "@/components/ShortEngagement";
 import { ShortPlayer, type ShortPlayback } from "@/components/ShortPlayer";
 import {
@@ -555,7 +553,7 @@ function ShortCard({ video, active, preferences }: { video: Short; active: boole
     <article
       data-short-id={video.id}
       aria-label={`Video by ${video.displayName}`}
-      className="min-h-full snap-start space-y-2 rounded-2xl border bg-card p-3"
+      className="social-short-entry min-h-full snap-start space-y-2 rounded-2xl border p-3"
     >
       <p className="font-bold">
         {video.displayName}{" "}
@@ -613,10 +611,12 @@ function ShortCard({ video, active, preferences }: { video: Short; active: boole
             </div>
           </details>
         )}
+        <div className="social-short-engagement">
+          <ShortEngagement key={video.id} id={video.id}
+            initial={{ liked: video.liked ?? false, likeCount: video.likeCount ?? 0 }} />
+        </div>
       </div>
       <p className="whitespace-pre-wrap break-words text-sm">{video.caption}</p>
-      <ShortEngagement key={video.id} id={video.id}
-        initial={{ liked: video.liked ?? false, likeCount: video.likeCount ?? 0 }} />
       <div className="flex flex-wrap gap-2">
         <button
           className={activityButton}
@@ -907,23 +907,20 @@ function ShortsContent() {
 export function ShortsPage() {
   const { isSignedIn, userId } = useAuth();
   return (
-    <>
-      <Navbar />
-      <main className="social-storefront"><div className="social-uploader-page space-y-4">
-        <SocialNavigation />
+      <SocialLayout className="social-uploader-page space-y-4">
         {isSignedIn ? (
           <ShortsContent key={userId} />
         ) : (
-          <p>
+          <section className="social-card social-profile-card space-y-3">
+            <h1 className="text-3xl font-black">Bazunk Shorts</h1>
             <Link
               className={activityButton}
               href={`/sign-in?redirect_url=${encodeURIComponent("/social/shorts" + window.location.search)}`}
             >
               {new URLSearchParams(window.location.search).get("upload") === "1" ? "Sign in to upload a Short" : "Sign in to watch Shorts"}
             </Link>
-          </p>
+          </section>
         )}
-      </div></main>
-    </>
+      </SocialLayout>
   );
 }

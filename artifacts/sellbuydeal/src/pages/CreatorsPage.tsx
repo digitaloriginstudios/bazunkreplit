@@ -1,10 +1,9 @@
-import { SocialNavigation } from "@/components/SocialNavigation";
+import { SocialLayout } from "@/components/SocialLayout";
 import { useFeature } from "@/components/FeatureGate";
 import { useSeoMetadata } from "@/hooks/useSeoMetadata";
 import { useAuth } from "@clerk/react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useParams } from "wouter";
-import { Navbar } from "@/components/Navbar";
 import { SocialCreatorFollow } from "@/components/SocialSellerFollow";
 import {
   activityButton,
@@ -556,7 +555,7 @@ function CreatorFeed({ slug }: { slug?: string }) {
     <section className="space-y-4">
       <h1 className="text-3xl font-black">
         {data?.creator?.displayName ??
-          (slug ? "Creator storefront" : "Shop My Style")}
+          (slug ? "Creator storefront" : "Creators")}
       </h1>
       {data?.creator && (
         <>
@@ -580,6 +579,7 @@ function CreatorFeed({ slug }: { slug?: string }) {
       {data && !data.posts.length && (
         <p className="text-muted-foreground">No shoppable posts yet.</p>
       )}
+      <div className={slug ? "space-y-4" : "grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3"}>
       {data?.posts.map((post) => (
         <article
           key={post.id}
@@ -589,7 +589,7 @@ function CreatorFeed({ slug }: { slug?: string }) {
             {post.displayName}
           </Link>
           <img
-            className="mx-auto max-h-[65vh] w-full rounded-xl bg-muted object-contain"
+            className={`w-full rounded-xl bg-muted ${slug ? "max-h-[65vh] object-contain" : "aspect-[4/3] object-cover"}`}
             src={post.imageUrl}
             alt={post.imageAlt}
             referrerPolicy="no-referrer"
@@ -655,6 +655,7 @@ function CreatorFeed({ slug }: { slug?: string }) {
           )}
         </article>
       ))}
+      </div>
       {data && data.nextPage !== null && (
         <button
           className={activityButton}
@@ -672,10 +673,7 @@ export function CreatorsPage({ studio = false }: { studio?: boolean }) {
   const { slug } = useParams<{ slug: string }>();
   const { isSignedIn, isLoaded, userId } = useAuth();
   return (
-    <>
-      <Navbar />
-      <main className="mx-auto min-h-[65vh] max-w-3xl space-y-4 px-4 py-10">
-        <SocialNavigation />
+    <SocialLayout>
         {!studio && (
           <Link className={activityButton} href="/creators/studio">
             Creator Studio
@@ -698,7 +696,6 @@ export function CreatorsPage({ studio = false }: { studio?: boolean }) {
             Sign in to Creator Studio
           </Link>
         )}
-      </main>
-    </>
+    </SocialLayout>
   );
 }
