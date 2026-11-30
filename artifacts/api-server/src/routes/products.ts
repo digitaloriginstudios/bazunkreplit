@@ -1,3 +1,4 @@
+import { featureEnabled } from "../lib/featureFlags.js";
 import { listingShipping, shippingCountry, shippingZone } from "../lib/listingShipping.js";
 import { COMPLETE_THIRD_LEVEL_LIBRARY } from "../data/thirdLevelLibrary.js";
 import { Router, raw } from "express";
@@ -48,8 +49,10 @@ router.get("/listing-media/:id", async (req,res)=>{
  try {
    const rows=await db.execute(sql`SELECT mime,data_base64 FROM listing_media_assets WHERE id=${id}`).then(r=>r.rows as any[]);
    if(!rows.length){res.status(404).end();return;}
+   const isVideo = String(rows[0].mime).startsWith("video/");
+   if (isVideo && !await featureEnabled("product_video")) { res.setHeader("Cache-Control","no-store"); res.status(503).json({error:"Product videos temporarily unavailable",feature:"product_video",disabled:true}); return; }
    res.setHeader("Content-Type",String(rows[0].mime));
-   res.setHeader("Cache-Control","public,max-age=31536000,immutable");
+   res.setHeader("Cache-Control",isVideo ? "no-store" : "public,max-age=31536000,immutable");
    const bytes = Buffer.from(String(rows[0].data_base64), "base64");
    res.setHeader("X-Content-Type-Options", "nosniff");
    if (String(rows[0].mime).startsWith("video/")) {
