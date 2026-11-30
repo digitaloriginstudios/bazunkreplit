@@ -1,3 +1,4 @@
+import { useFeature } from "@/components/FeatureGate";
 import { SellerStories } from "@/components/SellerStories";
 import { SocialSellerFollow } from "@/components/SocialSellerFollow";
 import {useSeoMetadata} from "@/hooks/useSeoMetadata";
@@ -39,6 +40,7 @@ function dispatchLabel(hours: number) {
 }
 
 export function SellerProfilePage() {
+  const insightsEnabled=useFeature("reputation_insights");
   const { formatPrice, currency } = useCurrency();
   const [marketRegion] = useMarketplaceRegion();
   const { id } = useParams<{ id: string }>();
@@ -121,13 +123,13 @@ export function SellerProfilePage() {
                 <div className="flex items-center gap-2 mt-3"><Stars rating={rep.reviews.average} size="w-5 h-5" /><span className="font-bold text-gray-800">{rep.reviews.total ? rep.reviews.average.toFixed(1) : "New"}</span><span className="text-sm text-gray-400">({rep.reviews.total} review{rep.reviews.total === 1 ? "" : "s"})</span></div>
                 {rep.memberSince && <p className="flex items-center gap-1.5 text-xs text-gray-400 mt-3"><Calendar className="w-3.5 h-3.5" /> Member since {new Date(rep.memberSince).toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</p>}
               </div>
-              {rep.positivePercent !== null && <div className="rounded-2xl bg-emerald-50 px-6 py-4 text-center"><div className="text-3xl font-black text-emerald-700">{rep.positivePercent}%</div><div className="text-xs font-bold text-emerald-700">positive</div></div>}
+              {insightsEnabled && rep.positivePercent !== null && <div className="rounded-2xl bg-emerald-50 px-6 py-4 text-center"><div className="text-3xl font-black text-emerald-700">{rep.positivePercent}%</div><div className="text-xs font-bold text-emerald-700">positive</div></div>}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-7">
-              {rep.dispatchMedianHours !== null && <div className="rounded-2xl bg-gray-50 p-4 flex gap-3"><Clock className="w-5 h-5 text-[#4A5CE8]" /><div><p className="font-bold text-sm text-gray-800">{dispatchLabel(rep.dispatchMedianHours)}</p><p className="text-xs text-gray-400">Based on recent dispatches</p></div></div>}
-              {rep.replyMedianHours !== null && <div className="rounded-2xl bg-gray-50 p-4 flex gap-3"><Clock className="w-5 h-5 text-emerald-500" /><div><p className="font-bold text-sm text-gray-800">{rep.replyMedianHours <= 1 ? "Usually replies within 1 hour" : rep.replyMedianHours <= 24 ? `Usually replies within ${Math.ceil(rep.replyMedianHours)} hours` : `Usually replies within ${Math.ceil(rep.replyMedianHours/24)} days`}</p><p className="text-xs text-gray-400">Based on buyer messages</p></div></div>}
-              <div className="rounded-2xl bg-gray-50 p-4 flex gap-3"><Trophy className="w-5 h-5 text-amber-500" /><div><p className="font-bold text-sm text-gray-800">{rep.successfulSales.toLocaleString()} successful sales</p><p className="text-xs text-gray-400">Orders sent, not cancelled</p></div></div>
-              <div className="rounded-2xl bg-gray-50 p-4 flex gap-3"><Repeat2 className="w-5 h-5 text-emerald-500" /><div><p className="font-bold text-sm text-gray-800">{rep.repeatBuyers.toLocaleString()} repeat buyers</p><p className="text-xs text-gray-400">Bought from this seller 2+ times</p></div></div>
+              {insightsEnabled && rep.dispatchMedianHours !== null && <div className="rounded-2xl bg-gray-50 p-4 flex gap-3"><Clock className="w-5 h-5 text-[#4A5CE8]" /><div><p className="font-bold text-sm text-gray-800">{dispatchLabel(rep.dispatchMedianHours)}</p><p className="text-xs text-gray-400">Based on recent dispatches</p></div></div>}
+              {insightsEnabled && rep.replyMedianHours !== null && <div className="rounded-2xl bg-gray-50 p-4 flex gap-3"><Clock className="w-5 h-5 text-emerald-500" /><div><p className="font-bold text-sm text-gray-800">{rep.replyMedianHours <= 1 ? "Usually replies within 1 hour" : rep.replyMedianHours <= 24 ? `Usually replies within ${Math.ceil(rep.replyMedianHours)} hours` : `Usually replies within ${Math.ceil(rep.replyMedianHours/24)} days`}</p><p className="text-xs text-gray-400">Based on buyer messages</p></div></div>}
+              {insightsEnabled && <div className="rounded-2xl bg-gray-50 p-4 flex gap-3"><Trophy className="w-5 h-5 text-amber-500" /><div><p className="font-bold text-sm text-gray-800">{rep.successfulSales.toLocaleString()} successful sales</p><p className="text-xs text-gray-400">Orders sent, not cancelled</p></div></div>}
+              {insightsEnabled && <div className="rounded-2xl bg-gray-50 p-4 flex gap-3"><Repeat2 className="w-5 h-5 text-emerald-500" /><div><p className="font-bold text-sm text-gray-800">{rep.repeatBuyers.toLocaleString()} repeat buyers</p><p className="text-xs text-gray-400">Bought from this seller 2+ times</p></div></div>}
             </div>
           </section>
 
