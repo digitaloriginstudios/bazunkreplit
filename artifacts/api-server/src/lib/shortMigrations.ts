@@ -69,6 +69,18 @@ export const shortMigrations = [
   )`,
   ],
   [
+    "social_short_referrals",
+    sql`CREATE TABLE IF NOT EXISTS social_short_referrals (
+      buyer_email TEXT NOT NULL, listing_id INTEGER NOT NULL, short_id UUID NOT NULL,
+      affiliate_code TEXT NOT NULL, clicked_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (buyer_email, listing_id, clicked_at)
+    )`,
+  ],
+  [
+    "social_short_referral_expiry_idx",
+    sql`CREATE INDEX IF NOT EXISTS social_short_referral_expiry_idx ON social_short_referrals(clicked_at)`,
+  ],
+  [
     "social_short_reports",
     sql`CREATE TABLE IF NOT EXISTS social_short_reports (
     short_id UUID REFERENCES social_shorts(id) ON DELETE CASCADE,

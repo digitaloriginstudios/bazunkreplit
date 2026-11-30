@@ -1,3 +1,4 @@
+import { Link } from "wouter";
 import { useCallback, useEffect, useState } from "react";
 import { AdminLayout } from "./AdminLayout";
 import { useAdmin } from "@/context/AdminContext";
@@ -92,6 +93,7 @@ export function AdminShortsPage() {
             Refresh queue
           </button>
         </div>
+        <p className="text-sm text-muted-foreground">Shorts publish automatically after processing. Staff can review reports and remove published videos. <Link href="/admin/affiliates" className="underline">Manage tagged-product commissions</Link></p>
         {error && <p role="alert">{error}</p>}
         {!videos.length && !error && <p>No videos or reports in the queue.</p>}
         {videos.map((item) => (
@@ -110,8 +112,6 @@ export function AdminShortsPage() {
                 Purchase verification is no longer valid.
               </p>
             )}
-            {item.screeningStatus === "flagged" && <p className="text-sm font-semibold">Automated screening flagged this video. Review before publishing.</p>}
-            {item.screeningStatus === "unavailable" && <p className="text-sm font-semibold">Automated screening could not complete. Review before publishing.</p>}
             {item.reports.length > 0 && (
               <p className="text-sm">Reports: {item.reports.join(", ")}</p>
             )}

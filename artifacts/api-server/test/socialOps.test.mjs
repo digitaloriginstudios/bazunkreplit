@@ -39,6 +39,8 @@ test("Social operations authenticates staff, preserves privacy and bounds its qu
         import featureControls from "./src/routes/adminFeatureControls.ts";
         import { requireAdmin } from "./src/middlewares/adminAuth.ts";
         import socialOps from "./src/routes/socialOps.ts";
+        export { shortReferralForCheckout } from "./src/lib/shortReferral.ts";
+        export { shortMigrations } from "./src/lib/shortMigrations.ts";
         export { ensureSocialHandle, reserveAccountHandle, syncExistingSocialHandle } from "./src/lib/accountHandle.ts";
         export { socialOpsMigrations } from "./src/lib/socialOpsMigrations.ts";
         export { createAdminToken } from "./src/middlewares/adminAuth.ts";
@@ -393,6 +395,24 @@ test("Social operations authenticates staff, preserves privacy and bounds its qu
     assert.deepEqual((await database.query("SELECT username, display_name FROM social_profiles WHERE user_id='first-shop'")).rows, [
       { username: "dealz-prices", display_name: "dealz.prices" },
     ]);
+
+    const connection = globalThis.socialOpsFixtureDb;
+    await connection.execute(fixture.shortMigrations.find(([name]) => name === "social_short_referrals")[1]);
+    await database.exec(`
+      INSERT INTO social_short_referrals (buyer_email, listing_id, short_id, affiliate_code, clicked_at) VALUES
+        ('buyer@example.invalid', 1, '00000000-0000-0000-0000-000000000001', 'previous', '2026-11-01'),
+        ('buyer@example.invalid', 1, '00000000-0000-0000-0000-000000000002', 'tagged', '2026-11-20'),
+        ('buyer@example.invalid', 1, '00000000-0000-0000-0000-000000000003', 'after_checkout', '2026-11-25'),
+        ('buyer@example.invalid', 2, '00000000-0000-0000-0000-000000000004', 'expired', '2026-10-01');
+    `);
+    const checkoutCreated = Date.parse("2026-11-23T00:00:00Z") / 1000;
+    const lookup = async (email, listingId) =>
+      (await connection.execute(fixture.shortReferralForCheckout(email, listingId, checkoutCreated))).rows;
+    assert.deepEqual(await lookup("Buyer@example.invalid", 1), [
+      { short_id: "00000000-0000-0000-0000-000000000002", affiliate_code: "tagged" },
+    ]);
+    assert.deepEqual(await lookup("buyer@example.invalid", 2), []);
+    assert.deepEqual(await lookup("other@example.invalid", 1), []);
 
     const usage = await request(ops + "/media", 200, { admin: true });
     assert.deepEqual(usage.storage, { minutes: 135, limit: 1000, videos: 230 });
