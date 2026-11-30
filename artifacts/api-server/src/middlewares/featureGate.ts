@@ -1,6 +1,18 @@
 import type { Request,Response,NextFunction } from "express";
 import { featureEnabled } from "../lib/featureFlags.js";
 const rules:[RegExp,string][]=[
+ [/^\/social\/(?:people\/[^/]+|seller)\/follow\/?$/i,"social_follows"],
+ [/^\/social\/people\/[^/]+\/report\/?$/i,"social_reports"],
+ [/^\/social\/posts\/[^/]+\/like\/?$/i,"social_likes"],
+ [/^\/social\/posts\/[^/]+\/save\/?$/i,"social_saves"],
+ [/^\/social\/notifications(?:\/|$)/i,"social_notifications"],
+ [/^\/social\/collections\/(?:join\/?$|[^/]+\/(?:access|invites|members)(?:\/|$))/i,"social_wishlists"],
+ [/^\/social\/collections\/[^/]+\/follow\/?$/i,"social_collection_follows"],
+ [/^\/social\/discover\/rewards(?:\/|$)/i,"social_creator_rewards"],
+ [/^\/social\/discover\/challenges(?:\/|$)/i,"social_challenges"],
+ [/^\/social\/discover\/(?:prices|boost)(?:\/|$)/i,"social_placements"],
+ [/^\/seller\/products\/video-upload\/?$/i,"product_video"],
+
  [/^\/social(?:\/|$)/i,"social"],
  [/^\/social\/(?:profile|people|seller)(?:\/|$)/i,"social_profiles"],
  [/^\/social\/(?:feed|posts)(?:\/|$)/i,"social_profiles"],
@@ -38,7 +50,14 @@ export async function featureGate(req:Request,res:Response,next:NextFunction){
  if(req.method==="POST" && /^\/listings\/?$/i.test(req.path)) hits.push([/^\/listings$/,"quick_sell"]);
  if(req.method==="POST" && /^\/(?:stripe\/apply-credits|promotions\/apply)\/?$/i.test(req.path)) hits.push([/./,"credits"]);
  if(req.method==="POST" && /^\/cashback\/payouts\/?$/i.test(req.path)) hits.push([/./,"cashback"]);
- if(req.path==="/offers" && req.method==="POST") hits.push([/^\/offers$/,"offers"]);
+ if(req.method==="GET" && /^\/social\/posts\/[^/]+\/?$/i.test(req.path)) hits.push([/./,"social_sharing"]);
+ if(/^\/social\/feed\/?$/i.test(req.path)){
+   if(req.query.mode==="saved") hits.push([/./,"social_saves"]);
+   if(req.query.mode==="following") hits.push([/./,"social_follows"]);
+ }
+ if(req.method==="POST" && /^\/offers\/?$/i.test(req.path)) hits.push([/./,"offers"]);
+ if(req.method==="PATCH" && /^\/offers\/[^/]+\/?$/i.test(req.path) && !["decline","decline-counter"].includes(String(req.body?.action))) hits.push([/./,"offers"]);
+ if(req.method==="POST" && /^\/listings\/?$/i.test(req.path) && req.body?.premiumVideo===true) hits.push([/./,"product_video"]);
  for(const [,key] of hits){
    if(!(await featureEnabled(key))){res.status(503).json({error:"Feature temporarily unavailable",feature:key,disabled:true});return;}
  }
