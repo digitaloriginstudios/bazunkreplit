@@ -185,6 +185,7 @@ export function ListingPage() {
   const staticProduct = ALL_PRODUCTS.find((p) => p.id === parseInt(id ?? "0"));
   const [apiProduct, setApiProduct] = useState<(typeof ALL_PRODUCTS[0] & ApiListingExtra) | null>(null);
   const [loading, setLoading] = useState(!staticProduct);
+  const productVideoEnabled=useFeature("product_video");
   const trustProofEnabled=useFeature("trust_proof");
   const offersEnabled=useFeature("offers");
   const messagingEnabled=useFeature("messaging");
@@ -607,7 +608,7 @@ export function ListingPage() {
 
             </section>
 
-            {richProduct.listingVideo && <section aria-label="Product video" className="space-y-2 rounded-xl border border-slate-300 p-4">
+            {productVideoEnabled && richProduct.listingVideo && <section aria-label="Product video" className="space-y-2 rounded-xl border border-slate-300 p-4">
               <h2 className="font-bold">Product video</h2>
               {richProduct.listingVideo.embedded
                 ? <iframe title="Product video" src={richProduct.listingVideo.src} loading="lazy" allowFullScreen
