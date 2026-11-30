@@ -39,6 +39,7 @@ test("Social operations authenticates staff, preserves privacy and bounds its qu
         import featureControls from "./src/routes/adminFeatureControls.ts";
         import { requireAdmin } from "./src/middlewares/adminAuth.ts";
         import socialOps from "./src/routes/socialOps.ts";
+        export { ensureSocialHandle, reserveAccountHandle, syncExistingSocialHandle } from "./src/lib/accountHandle.ts";
         export { socialOpsMigrations } from "./src/lib/socialOpsMigrations.ts";
         export { createAdminToken } from "./src/middlewares/adminAuth.ts";
         export const app=express();
@@ -368,6 +369,29 @@ test("Social operations authenticates staff, preserves privacy and bounds its qu
     assert.deepEqual((await request(generator, 200, { admin: true })).drafts, []);
     assert.deepEqual((await database.query("SELECT author_id, body FROM social_posts WHERE generated_listing")).rows, [
       { author_id: "owner", body: "Edited spotlight" },
+    ]);
+
+    await database.exec(`
+      ALTER TABLE users ADD COLUMN username text;
+      ALTER TABLE social_profiles ADD COLUMN display_name text;
+      ALTER TABLE social_profiles ADD UNIQUE (username);
+      INSERT INTO users(id,email,username) VALUES
+        ('first-shop','private@example.invalid','dealz.prices'),
+        ('second-shop','other@example.invalid','other_shop');
+    `);
+    await fixture.ensureSocialHandle("first-shop");
+    await fixture.ensureSocialHandle("first-shop");
+    assert.deepEqual((await database.query("SELECT username, display_name FROM social_profiles WHERE user_id='first-shop'")).rows, [
+      { username: "dealz.prices", display_name: "dealz.prices" },
+    ]);
+    await assert.rejects(globalThis.socialOpsFixtureDb.transaction(tx =>
+      fixture.reserveAccountHandle(tx, "other@example.invalid", "dealz.prices")), /already taken/);
+    await globalThis.socialOpsFixtureDb.transaction(async tx => {
+      await fixture.reserveAccountHandle(tx, "private@example.invalid", "dealz-prices");
+      await fixture.syncExistingSocialHandle(tx, "private@example.invalid", "dealz-prices");
+    });
+    assert.deepEqual((await database.query("SELECT username, display_name FROM social_profiles WHERE user_id='first-shop'")).rows, [
+      { username: "dealz-prices", display_name: "dealz.prices" },
     ]);
 
     const usage = await request(ops + "/media", 200, { admin: true });

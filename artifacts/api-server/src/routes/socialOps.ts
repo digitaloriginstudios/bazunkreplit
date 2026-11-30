@@ -130,7 +130,7 @@ admin.get("/listing-generator", async (_req, res) => {
 });
 
 admin.post("/listing-generator", async (req, res) => {
-  const username = socialText(req.body?.username, 24)?.toLowerCase();
+  const username = socialText(req.body?.username, 30)?.toLowerCase();
   const drafts = req.body?.drafts;
   const ids = Array.isArray(drafts) ? productIds(drafts.map(draft => draft?.id), 1, maxGeneratedBatch) : null;
   if (!username || !ids) {
@@ -203,7 +203,7 @@ admin.get("/content", async (req, res) => {
     typeof page !== "string" ||
     !/^\d{1,3}$/.test(page) ||
     username === undefined ||
-    (username !== "" && !/^[a-z0-9_]{3,24}$/.test(username))
+    (username !== "" && !/^[a-z0-9._-]{3,30}$/.test(username))
   )
     return void res.sendStatus(400);
   const source = inventory[kind as keyof typeof inventory];
