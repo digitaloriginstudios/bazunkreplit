@@ -658,7 +658,7 @@ function ListingGenerator({ request }: { request: Request }) {
           <legend className="sr-only">Review listing posts</legend>
           <label className="block text-sm font-medium">
             Bazunk publishing profile
-            <input className={activityField} value={username} onChange={event => setUsername(event.target.value)} placeholder="@bazunk" maxLength={25} required />
+            <input className={activityField} value={username} onChange={event => setUsername(event.target.value)} placeholder="@bazunk" maxLength={31} required />
           </label>
           <div className="grid gap-3 md:grid-cols-2">
             {drafts.map(draft => (

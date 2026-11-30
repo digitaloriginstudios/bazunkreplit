@@ -6,7 +6,8 @@ import SwapPage from "@/pages/SwapPage";
 import AffiliatesPage,{AffiliateTracking} from "@/pages/AffiliatesPage";
 import {AdminAffiliatesPage} from "@/pages/admin/AdminAffiliatesPage";
 import BulkImportPage from "@/pages/BulkImportPage";
-import { Switch, Route, Router as WouterRouter, useLocation, Redirect } from "wouter";
+import { Switch, Route, Router as WouterRouter, useLocation, useSearch, Redirect } from "wouter";
+import { ChooseHandlePage, handleReturnPath, handleSetupHref } from "@/pages/ChooseHandlePage";
 const AdminGoLivePage = React.lazy(() => import("@/pages/admin/AdminGoLivePage").then(module => ({ default: module.AdminGoLivePage })));
 const AdminLiveCommercePage = React.lazy(() => import("@/pages/admin/AdminLiveCommercePage").then(module => ({ default: module.AdminLiveCommercePage })));
 const AdminDemoCreatorPage = React.lazy(() => import("@/pages/admin/AdminDemoCreatorPage").then(module => ({ default: module.AdminDemoCreatorPage })));
@@ -321,14 +322,17 @@ function SignInPage() {
 
 function SignUpPage() {
   const { isSignedIn } = useAuth();
-  if (isSignedIn) return <Redirect to="/dashboard" />;
+  const search = useSearch();
+  const next = handleReturnPath(new URLSearchParams(search).get("redirect_url"));
+  const setup = handleSetupHref(next);
+  if (isSignedIn) return <Redirect to={setup} />;
   return (
     <div className="flex min-h-[100dvh] items-center justify-center bg-[#0D0F1C] px-4">
       <div className="w-full max-w-[440px]">
         <ClerkLoading><div role="status" className="rounded-xl bg-[#1A1D2E] p-8 text-center text-white">Connecting to secure sign up…</div></ClerkLoading>
         <ClerkLoaded>
           <div className="mb-4 text-center text-white"><h1 className="text-2xl font-bold">Create your Bazunk account</h1></div>
-          <SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`} />
+          <SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`} forceRedirectUrl={basePath + setup} />
         </ClerkLoaded>
       </div>
     </div>
@@ -453,6 +457,7 @@ function Router() {
       {/* Auth — REQUIRED: use /*? wildcard verbatim for OAuth callbacks */}
       <Route path="/sign-in" component={SignInPage} />
       <Route path="/sign-in/*" component={SignInPage} />
+      <Route path="/account/choose-handle" component={ChooseHandlePage} />
       <Route path="/sign-up" component={SignUpPage} />
       <Route path="/sign-up/*" component={SignUpPage} />
       {/* Legacy redirects */}

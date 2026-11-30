@@ -140,9 +140,9 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
           defaultMode={profile.defaultFeed}
         />
       )}
-      {(!ready || !hasProfile || !!section) && <details name="bazunk-social-settings" id="social-profile" className="social-card social-profile-card">
+      {(!ready || !hasProfile || !!section) && <details name="bazunk-social-settings" id="social-profile" open={ready && !hasProfile ? true : undefined} className="social-card social-profile-card">
         <summary className="flex cursor-pointer list-none items-center gap-3 text-lg font-bold [&::-webkit-details-marker]:hidden"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-blue-100 text-blue-700"><UserRound size={21} aria-hidden="true" /></span><span className="flex-1">{hasProfile ? "Profile and identity" : "Set up your Social profile"}</span><ChevronDown size={18} aria-hidden="true" className="text-muted-foreground" /></summary>
-        {ready && !hasProfile && <p>Choose the username and display name other members will see on your posts and videos.</p>}
+        {ready && !hasProfile && <p>Choose an available Bazunk username to use on Social, your Dashboard and your shop.</p>}
         <div className="mt-4">
           {error && (
             <p className="mb-3 text-red-600" role="alert">
@@ -151,32 +151,14 @@ function SocialProfileForm({ section }: { section?: SettingsSection }) {
           )}
           {!ready && !error && <p role="status">Loading profile…</p>}
           {!ready && error && <button type="button" className="social-button" onClick={() => setAttempt((value) => value + 1)}>Retry loading profile</button>}
-          {ready && (
+          {ready && !hasProfile && <Link href="/account/choose-handle?next=%2Fsocial&edit=1" className="social-button social-primary">Choose Bazunk username</Link>}
+          {ready && hasProfile && (
             <form onSubmit={save} className="space-y-4">
               <fieldset disabled={saving} className="space-y-4">
-                <label className="block font-medium">
-                  Username
-                  <input
-                    className={fieldClass}
-                    required
-                    minLength={3}
-                    maxLength={24}
-                    pattern="[A-Za-z0-9_]{3,24}"
-                    autoComplete="off"
-                    aria-describedby="social-username-hint"
-                    value={profile.username}
-                    onChange={(e) => {
-                      setSaved(false);
-                      setProfile({ ...profile, username: e.target.value });
-                    }}
-                  />
-                  <span
-                    id="social-username-hint"
-                    className="text-sm font-normal text-muted-foreground"
-                  >
-                    3–24 letters, numbers or underscores.
-                  </span>
-                </label>
+                <div>
+                  <p className="font-medium">Bazunk username <strong>@{profile.username}</strong></p>
+                  <Link href="/account/choose-handle?next=%2Fsocial%3Fsettings%3Dprofile&edit=1" className="text-sm underline">Change your Bazunk username</Link>
+                </div>
                 <label className="block font-medium">
                   Display name
                   <input

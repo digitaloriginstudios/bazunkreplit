@@ -1,3 +1,4 @@
+import { accountHandlePattern, accountHandleHelp, normalizeAccountHandle, reserveAccountHandle, syncExistingSocialHandle, isAccountHandleConflict } from "../lib/accountHandle.js";
 import { cataloguePrice, catalogueUsdRate } from "../lib/cataloguePriceSort.js";
 import { categoryVisibility, listingRegionFilter } from "../lib/listingVisibility.js";
 import { listingShipping as globalListingShipping, shippingCountry as globalShippingCountry, shipsToCountry as globalShipsToCountry } from "../lib/listingShipping.js";
@@ -919,21 +920,22 @@ router.patch("/listings/seller-name", async (req, res) => {
 
     const { name, username } = req.body as { name?: string; username?: string };
     const cleanName = typeof name === "string" ? name.trim().slice(0, 120) : "";
-    const cleanUsername = typeof username === "string" ? username.trim().replace(/^@/, "") : "";
-    if (!/^[A-Za-z0-9._-]{3,30}$/.test(cleanUsername)) {
-      res.status(400).json({ error: "Username must be 3–30 characters using letters, numbers, dots, underscores or hyphens." }); return;
+    const cleanUsername = typeof username === "string" ? normalizeAccountHandle(username) : "";
+    if (!accountHandlePattern.test(cleanUsername)) {
+      res.status(400).json({ error: accountHandleHelp }); return;
     }
-    const taken = await db.execute(sql`SELECT 1 FROM users WHERE LOWER(username)=LOWER(${cleanUsername}) AND LOWER(email)<>LOWER(${email}) LIMIT 1`);
-    if (taken.rows.length) { res.status(409).json({ error: "That username is already taken." }); return; }
-
-    await db.execute(sql`UPDATE users SET username=${cleanUsername}, name=COALESCE(NULLIF(${cleanName}, ''), name) WHERE LOWER(email)=LOWER(${email})`);
+    await db.transaction(async tx => {
+      await reserveAccountHandle(tx, email, cleanUsername);
+      await tx.execute(sql`UPDATE users SET username=${cleanUsername}, name=COALESCE(NULLIF(${cleanName}, ''), name) WHERE LOWER(email)=${email}`);
+      await syncExistingSocialHandle(tx, email, cleanUsername);
+    });
     // Retrospective privacy fix: every existing selling surface is updated to the chosen public username.
     await db.execute(sql`UPDATE listings SET seller_username=${cleanUsername} WHERE LOWER(seller_email)=LOWER(${email})`);
     await db.execute(sql`UPDATE auctions SET seller_name=${cleanUsername} WHERE LOWER(seller_email)=LOWER(${email})`);
     await db.execute(sql`UPDATE flash_sales SET seller_username=${cleanUsername}, seller_name=${cleanUsername} WHERE LOWER(seller_email)=LOWER(${email})`);
     res.json({ success: true, username: cleanUsername });
   } catch (err: any) {
-    if (String(err?.code) === "23505") { res.status(409).json({ error: "That username is already taken." }); return; }
+    if (isAccountHandleConflict(err)) { res.status(409).json({ error: "That username is already taken." }); return; }
     res.status(500).json({ error: "Failed to update seller profile" });
   }
 });
@@ -1054,13 +1056,9 @@ router.patch("/listings/profile/me", async (req, res) => {
 
     const b = req.body ?? {};
     const cleanName = typeof b.name === "string" ? b.name.trim().slice(0,120) : null;
-    const cleanUsername = typeof b.username === "string" ? b.username.trim().replace(/^@/,"") : null;
-    if (cleanUsername !== null && !/^[A-Za-z0-9._-]{3,30}$/.test(cleanUsername)) {
-      res.status(400).json({ error: "Username must be 3–30 characters using letters, numbers, dots, underscores or hyphens." }); return;
-    }
-    if (cleanUsername) {
-      const taken = await db.execute(sql`SELECT 1 FROM users WHERE LOWER(username)=LOWER(${cleanUsername}) AND LOWER(email)<>LOWER(${email}) LIMIT 1`);
-      if (taken.rows.length) { res.status(409).json({ error: "That username is already taken." }); return; }
+    const cleanUsername = typeof b.username === "string" ? normalizeAccountHandle(b.username) : null;
+    if (cleanUsername !== null && !accountHandlePattern.test(cleanUsername)) {
+      res.status(400).json({ error: accountHandleHelp }); return;
     }
     const phone = typeof b.phone === "string" ? b.phone.trim().slice(0,40) : null;
     const a1 = typeof b.addressLine1 === "string" ? b.addressLine1.trim().slice(0,180) : null;
@@ -1083,18 +1081,8 @@ router.patch("/listings/profile/me", async (req, res) => {
     }
     // Record explicit seller declarations independently of profile preferences.
     // Fail closed if declaration persistence is unavailable.
-    if (sellerType !== null) {
-      if (b.sellerDeclarationAccepted !== true || b.sellerDeclarationVersion !== "2026-10-11-v1") {
-        res.status(400).json({ error: "Accept the current seller declaration before selecting an account type." }); return;
-      }
-      await db.execute(sql`CREATE TABLE IF NOT EXISTS seller_declarations (
-        id BIGSERIAL PRIMARY KEY, seller_email TEXT NOT NULL,
-        declared_type TEXT NOT NULL CHECK (declared_type IN ('private','sole_trader','business')),
-        declaration_version TEXT NOT NULL, declared_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        source TEXT NOT NULL DEFAULT 'seller_onboarding'
-      )`);
-      await db.execute(sql`INSERT INTO seller_declarations(seller_email,declared_type,declaration_version,source)
-        VALUES(${email},${sellerType},${"2026-10-11-v1"},${"seller_onboarding"})`);
+    if (sellerType !== null && (b.sellerDeclarationAccepted !== true || b.sellerDeclarationVersion !== "2026-10-11-v1")) {
+      res.status(400).json({ error: "Accept the current seller declaration before selecting an account type." }); return;
     }
     const step = Number.isInteger(b.onboardingStep) ? Math.max(1,Math.min(6,b.onboardingStep)) : null;
     const completed = null; // Completion is validated server-side after profile fields are saved.
@@ -1107,13 +1095,27 @@ router.patch("/listings/profile/me", async (req, res) => {
       messages: prefs.messages !== false,
       promotions: prefs.promotions === true,
     }) : null;
-    await db.execute(sql`UPDATE users SET
-      name=COALESCE(${cleanName},name), username=COALESCE(${cleanUsername},username), phone=COALESCE(${phone},phone),
-      address_line1=COALESCE(${a1},address_line1), address_line2=COALESCE(${a2},address_line2), city=COALESCE(${city},city),
-      postcode=COALESCE(${postcode},postcode), country=COALESCE(${country},country), seller_type=COALESCE(${sellerType},seller_type),
-      notification_preferences=COALESCE(${prefsJson}::jsonb,notification_preferences),
-      onboarding_step=COALESCE(${step},onboarding_step), onboarding_completed=COALESCE(${completed},onboarding_completed)
-      WHERE LOWER(email)=LOWER(${email})`);
+    await db.transaction(async tx => {
+      if (cleanUsername) await reserveAccountHandle(tx, email.toLowerCase(), cleanUsername);
+      if (sellerType !== null) {
+        await tx.execute(sql`CREATE TABLE IF NOT EXISTS seller_declarations (
+          id BIGSERIAL PRIMARY KEY, seller_email TEXT NOT NULL,
+          declared_type TEXT NOT NULL CHECK (declared_type IN ('private','sole_trader','business')),
+          declaration_version TEXT NOT NULL, declared_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          source TEXT NOT NULL DEFAULT 'seller_onboarding'
+        )`);
+        await tx.execute(sql`INSERT INTO seller_declarations(seller_email,declared_type,declaration_version,source)
+          VALUES(${email},${sellerType},${"2026-10-11-v1"},${"seller_onboarding"})`);
+      }
+      await tx.execute(sql`UPDATE users SET
+        name=COALESCE(${cleanName},name), username=COALESCE(${cleanUsername},username), phone=COALESCE(${phone},phone),
+        address_line1=COALESCE(${a1},address_line1), address_line2=COALESCE(${a2},address_line2), city=COALESCE(${city},city),
+        postcode=COALESCE(${postcode},postcode), country=COALESCE(${country},country), seller_type=COALESCE(${sellerType},seller_type),
+        notification_preferences=COALESCE(${prefsJson}::jsonb,notification_preferences),
+        onboarding_step=COALESCE(${step},onboarding_step), onboarding_completed=COALESCE(${completed},onboarding_completed)
+        WHERE LOWER(email)=LOWER(${email})`);
+      if (cleanUsername) await syncExistingSocialHandle(tx, email.toLowerCase(), cleanUsername);
+    });
     if (b.onboardingCompleted === true) {
       // The browser cannot make itself payout-eligible by simply setting a boolean.
       const candidate=(await db.execute(sql`SELECT name,username,address_line1,city,postcode,country,seller_type,notification_preferences
@@ -1151,7 +1153,7 @@ router.patch("/listings/profile/me", async (req, res) => {
     const out = await db.execute(sql`SELECT name,username,phone,address_line1,address_line2,city,postcode,country,seller_type,notification_preferences,onboarding_step,onboarding_completed FROM users WHERE LOWER(email)=LOWER(${email}) LIMIT 1`);
     res.json(out.rows[0] ?? { success:true });
   } catch (err: any) {
-    if (String(err?.code)==="23505") { res.status(409).json({ error:"That username is already taken." }); return; }
+    if (isAccountHandleConflict(err)) { res.status(409).json({ error:"That username is already taken." }); return; }
     console.error("profile/me update failed", err);
     res.status(500).json({ error:"Failed to save profile" });
   }

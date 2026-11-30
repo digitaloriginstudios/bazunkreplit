@@ -70,11 +70,23 @@ async function runAppMigrations() {
   await run(sql`
     CREATE TABLE IF NOT EXISTS social_profiles (
       user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-      username TEXT NOT NULL UNIQUE CHECK (username ~ '^[a-z0-9_]{3,24}$'),
+      username TEXT NOT NULL UNIQUE CHECK (username ~ '^[a-z0-9._-]{3,30}$'),
       display_name TEXT NOT NULL CHECK (char_length(btrim(display_name)) BETWEEN 1 AND 60),
       bio TEXT NOT NULL DEFAULT '' CHECK (char_length(bio) <= 280)
     )
   `, "social_profiles");
+  await run(sql`
+    DO $$ BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'social_profiles'::regclass AND conname = 'social_profiles_username_check'
+          AND strpos(pg_get_constraintdef(oid), '[a-z0-9._-]{3,30}') > 0
+      ) THEN
+        ALTER TABLE social_profiles DROP CONSTRAINT IF EXISTS social_profiles_username_check,
+          ADD CONSTRAINT social_profiles_username_check CHECK (username ~ '^[a-z0-9._-]{3,30}$');
+      END IF;
+    END $$;
+  `, "social_shared_username_format");
   await run(sql`ALTER TABLE social_profiles
     ADD COLUMN IF NOT EXISTS default_feed TEXT NOT NULL DEFAULT 'latest',
     ADD COLUMN IF NOT EXISTS default_shorts TEXT NOT NULL DEFAULT 'shorts'

@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
+import { accountHandlePattern, ensureSocialHandle } from "../lib/accountHandle.js";
 import { authenticatedSellerEmail } from "../lib/authenticatedSeller.js";
 
 import { featureEnabled } from "../lib/featureFlags.js";
@@ -11,13 +12,20 @@ export async function profileOwner(req: Request, res: Response) {
   res.setHeader("Cache-Control", "no-store");
   const email = await authenticatedSellerEmail(req, res);
   if (!email) return null;
-  const { rows } = await db.execute<{ id: string; banned: boolean }>(
-    sql`SELECT id, banned FROM users WHERE LOWER(email) = ${email} ORDER BY (email = ${email}) DESC, id LIMIT 1`,
-  );
+  const { rows } = await db.execute<{ id: string; banned: boolean; username: string | null; hasProfile: boolean }>(sql`
+    SELECT u.id, u.banned, u.username, EXISTS (
+      SELECT 1 FROM social_profiles p WHERE p.user_id = u.id
+    ) AS "hasProfile"
+    FROM users u WHERE lower(u.email) = ${email} ORDER BY (u.email = ${email}) DESC, u.id LIMIT 1
+  `);
   const account = rows[0];
   if (!account || account.banned) {
     res.status(403).json({ error: "An active Bazunk account is required." });
     return null;
+  }
+  if (!account.hasProfile && account.username && accountHandlePattern.test(account.username) &&
+      await featureEnabled("social_profiles")) {
+    await ensureSocialHandle(account.id);
   }
   return account.id;
 }
@@ -36,20 +44,11 @@ router.get("/social/profile", async (req, res) => {
 router.put("/social/profile", async (req, res) => {
   const userId = await profileOwner(req, res);
   if (!userId) return;
-  const username =
-    typeof req.body?.username === "string"
-      ? req.body.username.trim().toLowerCase()
-      : "";
   const displayName =
     typeof req.body?.displayName === "string"
       ? req.body.displayName.trim()
       : "";
   const bio = typeof req.body?.bio === "string" ? req.body.bio.trim() : "";
-  if (!/^[a-z0-9_]{3,24}$/.test(username)) {
-    return void res.status(400).json({
-      error: "Use 3–24 letters, numbers or underscores for your username.",
-    });
-  }
   if (
     !displayName ||
     displayName.length > 60 ||
@@ -62,30 +61,16 @@ router.put("/social/profile", async (req, res) => {
     });
   }
 
-  try {
-    const { rows } = await db.execute(sql`
-      INSERT INTO social_profiles (user_id, username, display_name, bio)
-      VALUES (${userId}, ${username}, ${displayName}, ${bio})
-      ON CONFLICT (user_id) DO UPDATE SET
-        username = excluded.username, display_name = excluded.display_name, bio = excluded.bio
-      RETURNING username, display_name AS "displayName", bio,
-        default_feed AS "defaultFeed", default_shorts AS "defaultShorts"
-    `);
-    res.json({ profile: rows[0] });
-  } catch (error) {
-    const cause = error instanceof Error ? (error.cause ?? error) : error;
-    if (
-      typeof cause === "object" &&
-      cause &&
-      "code" in cause &&
-      cause.code === "23505"
-    ) {
-      return void res
-        .status(409)
-        .json({ error: "That username is already taken." });
-    }
-    throw error;
+  const { rows } = await db.execute(sql`
+    UPDATE social_profiles SET display_name = ${displayName}, bio = ${bio}
+    WHERE user_id = ${userId}
+    RETURNING username, display_name AS "displayName", bio,
+      default_feed AS "defaultFeed", default_shorts AS "defaultShorts"
+  `);
+  if (!rows[0]) {
+    return void res.status(409).json({ error: "Choose an available Bazunk username before editing your Social profile." });
   }
+  res.json({ profile: rows[0] });
 });
 
 router.patch("/social/profile/preferences", async (req, res) => {
