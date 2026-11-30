@@ -21,6 +21,21 @@ export function Footer() {
   ].filter(item=>item.url&&item.url!=="#");
   return (
     <footer className="bazunk-site-footer bz-compact-footer" aria-label="Bazunk footer">
+      <style>{`
+        footer.bazunk-site-footer.bz-compact-footer .bz-footer-light-links { background: #fff !important; color: #17365d !important; }
+        footer.bazunk-site-footer.bz-compact-footer .bz-footer-light-links a,
+        footer.bazunk-site-footer.bz-compact-footer .bz-footer-light-links h2,
+        footer.bazunk-site-footer.bz-compact-footer .bz-footer-light-links span { color: #17365d !important; }
+        footer.bazunk-site-footer.bz-compact-footer .bz-footer-light-links a:hover { color: #0055a5 !important; text-decoration: underline; }
+        footer.bazunk-site-footer.bz-compact-footer .bz-compact-footer-inner .bz-compact-footer-links a,
+        footer.bazunk-site-footer.bz-compact-footer .bz-compact-footer-inner .bz-compact-footer-links a span,
+        footer.bazunk-site-footer.bz-compact-footer .bz-compact-footer-inner .bz-compact-footer-social a { color: #fff !important; }
+        footer.bazunk-site-footer.bz-compact-footer .bz-compact-footer-inner .bz-compact-footer-about,
+        footer.bazunk-site-footer.bz-compact-footer .bz-compact-footer-inner .bz-compact-footer-bottom p,
+        footer.bazunk-site-footer.bz-compact-footer .bz-compact-footer-inner .bz-compact-footer-bottom button { color: #e2e8f0 !important; }
+        footer.bazunk-site-footer.bz-compact-footer a:focus-visible,
+        footer.bazunk-site-footer.bz-compact-footer button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+      `}</style>
       <div className="bz-compact-footer-inner">
         <div className="bz-compact-footer-main">
           <Link href="/" className="bz-compact-footer-brand" aria-label="Bazunk home">
@@ -45,6 +60,6 @@ export function Footer() {
         </div>
         <div className="bz-compact-footer-wave" aria-hidden="true"><span/></div>
       </div>
-    <div className="py-3 text-center"><a href="/affiliates" className="underline">Affiliate Programme</a><span className="mx-2">·</span><a href="/affiliates/apply" className="underline">Apply to become an affiliate</a><span className="mx-2">·</span><a href="/affiliates/login" className="underline">Affiliate login</a></div><nav aria-label="Discover and save" className="mx-auto max-w-7xl px-4 py-5"><h2 className="font-bold">Discover &amp; Save</h2><div className="mt-2 flex flex-wrap gap-3">{[["deals","Deals"],["under-5","Under £5"],["under-10","Under £10"],["99p-auctions","99p auctions"],["christmas","Christmas"],["trending","Trending"],["new-arrivals","New arrivals"],["price-drops","Price drops"],["ending-soon","Ending soon"],["free-delivery","Free delivery"],["gift-finder","Gift finder"],["local","Local marketplace"]].filter(([slug])=>{const feature=featureForHref("/"+slug);return !feature||isFeatureEnabled(raw,feature);}).map(([slug,label])=><a key={slug} href={"/"+slug} className="underline">{label}</a>)}</div></nav></footer>
+    <div className="bz-footer-light-links py-3 px-4 flex flex-wrap justify-center items-center gap-y-2 text-center"><a href="/affiliates" className="underline">Affiliate Programme</a><span className="mx-2">·</span><a href="/affiliates/apply" className="underline">Apply to become an affiliate</a><span className="mx-2">·</span><a href="/affiliates/login" className="underline">Affiliate login</a></div><nav aria-label="Discover and save" className="bz-footer-light-links mx-auto max-w-7xl px-4 py-5"><h2 className="font-bold">Discover &amp; Save</h2><div className="mt-2 flex flex-wrap gap-3">{[["deals","Deals"],["under-5","Under £5"],["under-10","Under £10"],["99p-auctions","99p auctions"],["christmas","Christmas"],["trending","Trending"],["new-arrivals","New arrivals"],["price-drops","Price drops"],["ending-soon","Ending soon"],["free-delivery","Free delivery"],["gift-finder","Gift finder"],["local","Local marketplace"]].filter(([slug])=>{const feature=featureForHref("/"+slug);return !feature||isFeatureEnabled(raw,feature);}).map(([slug,label])=><a key={slug} href={"/"+slug} className="underline">{label}</a>)}</div></nav></footer>
   );
 }
