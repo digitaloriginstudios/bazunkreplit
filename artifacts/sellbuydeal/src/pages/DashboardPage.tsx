@@ -5984,7 +5984,7 @@ export function DashboardPage() {
               <div className="bg-white rounded-2xl border border-gray-100 flex flex-col" style={{ minHeight: 400 }}>
                 <div className="p-5 border-b border-gray-100 flex items-center justify-between">
                   <div>
-                    <h2 className="font-bold text-gray-900">Watchlist</h2>
+                    <h2 className="font-bold !text-[#17365d]">Watchlist</h2>
                     <p className="text-xs text-gray-400 mt-0.5">{watchlistItems.length} saved item{watchlistItems.length !== 1 ? "s" : ""}{watchlistItems.filter(i => getCurrentPrice(i.product) < i.priceAtAdd).length > 0 ? ` · ${watchlistItems.filter(i => getCurrentPrice(i.product) < i.priceAtAdd).length} price drop${watchlistItems.filter(i => getCurrentPrice(i.product) < i.priceAtAdd).length !== 1 ? "s" : ""}` : ""}</p>
                   </div>
                   <Link href="/browse" className="flex items-center gap-1.5 text-xs text-[#4A5CE8] font-semibold hover:underline">
@@ -6009,18 +6009,19 @@ export function DashboardPage() {
                       const currentPrice = getCurrentPrice(item.product);
                       const hasDrop = currentPrice < item.priceAtAdd;
                       const saving = item.priceAtAdd - currentPrice;
+                      const listingHref = `/listing/${'publicId' in item.product && item.product.publicId ? item.product.publicId as string : item.product.id}`;
                       return (
-                        <div key={item.product.id} className="flex items-center gap-4 px-5 py-4 hover:bg-gray-50/50 transition-colors">
+                        <div key={item.product.id} className="flex flex-wrap sm:flex-nowrap items-center gap-4 px-5 py-4 hover:bg-gray-50/50 transition-colors">
                           {/* Image */}
-                          <div className="w-16 h-16 rounded-xl bg-gray-50 border border-gray-100 flex-shrink-0 overflow-hidden">
+                          <Link href={listingHref} aria-label={`View ${item.product.title}`} className="w-16 h-16 rounded-xl bg-gray-50 border border-gray-100 flex-shrink-0 overflow-hidden cursor-pointer hover:ring-2 hover:ring-blue-500 focus-visible:ring-2 focus-visible:ring-blue-600">
                             <img src={item.product.image} alt={item.product.title} className="w-full h-full object-contain p-1.5" />
-                          </div>
+                          </Link>
                           {/* Details */}
                           <div className="flex-1 min-w-0">
-                            <p className="text-sm font-semibold text-gray-800 line-clamp-1">{item.product.title}</p>
+                            <Link href={listingHref} className="block text-sm font-semibold text-gray-800 line-clamp-1 cursor-pointer hover:underline focus-visible:underline">{item.product.title}</Link>
                             <div className="flex items-center gap-2 mt-1 flex-wrap">
                               <div className="flex items-baseline gap-1.5">
-                                <span className={`font-bold text-base ${hasDrop ? "text-emerald-600" : "text-gray-900"}`}>
+                                <span className={`font-bold text-base ${hasDrop ? "!text-emerald-700" : "!text-[#17365d]"}`}>
                                   £{currentPrice.toFixed(2)}
                                 </span>
                                 {hasDrop && (
@@ -6049,7 +6050,7 @@ export function DashboardPage() {
                                 Add to Cart
                               </button>
                               <Link
-                                href={`/listing/${'publicId' in item.product && item.product.publicId ? item.product.publicId as string : item.product.id}`}
+                                href={listingHref}
                                 className="p-1.5 rounded-lg border border-gray-200 text-gray-400 hover:text-[#4A5CE8] hover:border-[#4A5CE8] transition-colors"
                                 title="View listing"
                               >
