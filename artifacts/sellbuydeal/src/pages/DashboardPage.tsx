@@ -6009,7 +6009,9 @@ export function DashboardPage() {
                       const currentPrice = getCurrentPrice(item.product);
                       const hasDrop = currentPrice < item.priceAtAdd;
                       const saving = item.priceAtAdd - currentPrice;
-                      const listingHref = `/listing/${'publicId' in item.product && item.product.publicId ? item.product.publicId as string : item.product.id}`;
+                      const savedProduct = item.product as typeof item.product & { publicUrlToken?: string | null; _publicUrlToken?: string | null; publicId?: string | null; _publicId?: string | null; public_id?: string | null };
+                      const listingReference = savedProduct.publicUrlToken || savedProduct._publicUrlToken || savedProduct.publicId || savedProduct._publicId || savedProduct.public_id || String(savedProduct.id);
+                      const listingHref = `/listing/${encodeURIComponent(listingReference)}`;
                       return (
                         <div key={item.product.id} className="flex flex-wrap sm:flex-nowrap items-center gap-4 px-5 py-4 hover:bg-gray-50/50 transition-colors">
                           {/* Image */}
