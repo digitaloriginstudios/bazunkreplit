@@ -1,3 +1,4 @@
+import { featureEnabled } from "../lib/featureFlags.js";
 import { reconcileFullyRefundedSession } from "../lib/refundReconciliation.js";
 import { Router, type Request } from "express";
 import { clerkClient, getAuth } from "@clerk/express";
@@ -26,6 +27,7 @@ async function authenticatedEmail(req: Request): Promise<string | null> {
 // ── Reputation ───────────────────────────────────────────────────────────────
 
 async function sellerReputation(email: string) {
+  const insightsEnabled = await featureEnabled("reputation_insights");
   // These aggregates are independent. Running them concurrently cuts the seller-card
   // latency from five sequential database round trips to roughly one round trip window.
   const [revResult, salesResult, repeatResult, dispResult, sellerResult] = await Promise.all([
@@ -71,12 +73,13 @@ async function sellerReputation(email: string) {
   const enoughReviews = rev.total >= MIN_REVIEWS_FOR_PERCENT;
   return {
     reviews: { total: rev.total, positive: rev.positive, neutral: rev.neutral, negative: rev.negative, average: rev.average },
-    positivePercent: enoughReviews ? Math.round((rev.positive / rev.total) * 100) : null,
-    successfulSales: sales.n,
-    repeatBuyers: repeat.n,
-    dispatchMedianHours: disp.n >= MIN_ORDERS_FOR_DISPATCH && disp.median_hours !== null ? Math.round(disp.median_hours * 10) / 10 : null,
-    dispatchSampleSize: disp.n,
-    replyMedianHours: await (async () => {
+    positivePercent: insightsEnabled && enoughReviews ? Math.round((rev.positive / rev.total) * 100) : null,
+    insightsEnabled,
+    successfulSales: insightsEnabled ? sales.n : 0,
+    repeatBuyers: insightsEnabled ? repeat.n : 0,
+    dispatchMedianHours: insightsEnabled && disp.n >= MIN_ORDERS_FOR_DISPATCH && disp.median_hours !== null ? Math.round(disp.median_hours * 10) / 10 : null,
+    dispatchSampleSize: insightsEnabled ? disp.n : 0,
+    replyMedianHours: insightsEnabled ? await (async () => {
       const rr = await db.execute(sql`WITH first_buyer AS (
         SELECT c.id, MIN(m.created_at) AS asked_at FROM marketplace_conversations c
         JOIN marketplace_messages m ON m.conversation_id=c.id AND LOWER(m.sender_email)=LOWER(c.buyer_email)
@@ -90,7 +93,7 @@ async function sellerReputation(email: string) {
         (ORDER BY EXTRACT(EPOCH FROM (replied_at-asked_at))/3600.0)::float median_hours FROM first_reply`);
       const x=rr.rows[0] as {n:number;median_hours:number|null};
       return x.n>=3 && x.median_hours!==null ? Math.round(x.median_hours*10)/10 : null;
-    })(),
+    })() : null,
     memberSince: seller?.created_at ?? null,
     publicId: (await db.execute(sql`SELECT md5(LOWER(${email})) AS id`)).rows[0]?.id,
     profile: {
@@ -116,7 +119,7 @@ router.get("/sellers/public/:id", async (req,res) => {
    db.execute(sql`SELECT r.id,r.rating,r.comment,r.item_title,r.created_at,r.seller_reply,r.seller_replied_at,r.item_as_described,r.dispatch_rating,r.packaging_rating,r.edited_at,TRUE AS verified_purchase,LEFT(split_part(r.reviewer_email,'@',1),2)||'••••' AS reviewer FROM reviews r WHERE r.role='buyer_to_seller' AND r.removed_at IS NULL AND r.deleted_by_reviewer_at IS NULL AND LOWER(r.reviewee_email)=LOWER(${email}) ORDER BY r.created_at DESC LIMIT 50`),
    db.execute(sql`SELECT l.id,l.public_id,l.title,l.price,l.price_gbp,l.image,l.condition FROM listings l WHERE LOWER(l.seller_email)=LOWER(${email}) AND l.status='active' AND LOWER(COALESCE(l.marketplace_region,'uk'))=${region} ORDER BY l.created_at DESC LIMIT 24`)
   ]);
-  res.setHeader("Cache-Control","public,max-age=60");
+  res.setHeader("Cache-Control","no-store");
   res.json({reputation,reviews:reviewRows.rows,listings:listingRows.rows});
  }catch(err){logger.error({err},"Public seller profile failed");res.status(500).json({error:"Unable to load seller profile"});}
 });
@@ -125,7 +128,7 @@ router.get("/sellers/reputation", async (req, res) => {
   const email = typeof req.query.email === "string" ? req.query.email.trim() : "";
   if (!email) { res.status(400).json({ error: "email required" }); return; }
   try {
-    res.setHeader("Cache-Control", "public, max-age=60");
+    res.setHeader("Cache-Control", "no-store");
     res.json(await sellerReputation(email));
   } catch (err) {
     logger.error({ err }, "Reputation failed");
