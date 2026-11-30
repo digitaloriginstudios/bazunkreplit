@@ -3161,6 +3161,22 @@ html,body,#root{font-family:var(--app-font-sans)!important}
 .bz-mockup-home{background:#fff!important;color:#102444}
 .bz-mockup-home main{background:#fff}
 .bz-mockup-home .bz-premium-promos{background:#fff;padding:28px 20px 14px;border:0}
+@media (prefers-reduced-motion: no-preference) {
+  .bz-mega-more-overlay { animation: social-backdrop-in 150ms ease-out both; }
+  .bz-mega-more-overlay .bz-mega-panel { animation: social-menu-in 200ms ease-out both; }
+}
+@keyframes social-backdrop-in { from { background-color: transparent; backdrop-filter: blur(0); } }
+@keyframes social-menu-in { from { opacity: 0; transform: translateX(18px); } }
+@media (max-width: 767px) {
+  .bz-mega-more-overlay { justify-content: flex-end; padding: 0; }
+  .bz-mega-more-overlay .bz-mega-panel { width: min(100%, 410px); height: 100%; max-height: 100%; border-radius: 18px 0 0 18px; }
+  .bz-mega-more-overlay .bz-mega-more-grid { grid-template-columns: minmax(0, 1fr); }
+  @media (prefers-reduced-motion: no-preference) {
+    .bz-mega-more-overlay .bz-mega-panel { animation-name: social-drawer-in; }
+  }
+}
+@keyframes social-drawer-in { from { transform: translateX(100%); } }
+
 .bz-premium-promo-grid{max-width:1200px;margin:0 auto;display:grid;grid-template-columns:2.15fr repeat(3,1fr);gap:12px}
 .bz-premium-promo{position:relative;display:flex;overflow:hidden;isolation:isolate;min-height:240px;border-radius:23px;padding:24px;color:#fff!important;text-decoration:none;background:linear-gradient(125deg,#071b35,#0a3552);box-shadow:0 8px 20px #10243d18;transition:transform .2s,box-shadow .2s}
 .bz-premium-promo:hover{transform:translateY(-4px);box-shadow:0 17px 30px #10243d35}

@@ -1,15 +1,13 @@
-import "@/components/social-storefront.css";
 import { Clapperboard, CloudUpload, UserRound, ListFilter, ShieldCheck, Bell, SlidersHorizontal, Video, ShoppingBag, History, Languages, ChevronDown, MessageCircle } from "lucide-react";
 import { SocialTrending } from "@/components/SocialMarketplace";
 import { socialApiUrl } from "@/lib/socialApi";
-import { SocialNavigation } from "@/components/SocialNavigation";
+import { SocialLayout } from "@/components/SocialLayout";
 import { SellerStories } from "@/components/SellerStories";
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@clerk/react";
 import { Link, useSearch } from "wouter";
 import { SocialFeed } from "@/components/SocialFeed";
 import { SocialPeople } from "@/components/SocialPeople";
-import { Navbar } from "@/components/Navbar";
 import { useFeature } from "@/components/FeatureGate";
 
 type Profile = {
@@ -292,10 +290,6 @@ export function SocialPage() {
   const { isSignedIn, userId } = useAuth();
   const profilesEnabled = useFeature("social_profiles");
   const shortsEnabled = useFeature("social_shorts");
-  const discoveryEnabled = useFeature("social_discovery");
-  const collectionsEnabled = useFeature("social_collections");
-  const pollsEnabled = useFeature("social_polls");
-  const creatorsEnabled = useFeature("social_creators");
   const search = useSearch();
   const query = new URLSearchParams(search);
   const section = sections.find(([value]) => value === query.get("settings"))?.[0];
@@ -309,24 +303,16 @@ export function SocialPage() {
         : "/social";
   const signInHref = `/sign-in?redirect_url=${encodeURIComponent(next)}`;
   return (
-    <>
-      <Navbar />
-      <main className="social-storefront">
-        <div className="social-layout">
-          <SocialNavigation shell createHref={isSignedIn ? "#social-create" : signInHref}
-            profileHref={isSignedIn ? (profilesEnabled ? "/social?settings=profile" : "/dashboard") : signInHref} />
+    <SocialLayout className={section ? "social-layout social-settings-layout" : "social-layout"}>
           <div className="social-main">
             <header className="social-title">
               <h1>{section ? "Social settings" : "Bazunk Social"}</h1>
-              {section && <Link className="social-button" href="/social">Back to Social</Link>}
-              <p>Shop, share and discover products with a community that loves great finds.</p>
+              {section && <nav className="social-settings-tabs" aria-label="Social settings sections">
+                {sections.map(([value, label]) => <Link key={value} href={`/social?settings=${value}`}
+                  className="social-button shrink-0" aria-current={section === value ? "page" : undefined}>{label}</Link>)}
+              </nav>}
+              {!section && <p>Shop, share and discover products with a community that loves great finds.</p>}
             </header>
-            <div className="social-mobile-explore">
-              {collectionsEnabled && <Link href="/collections">Collections</Link>}
-              {pollsEnabled && <Link href="/social/polls">Polls</Link>}
-              {creatorsEnabled && <Link href="/creators">Creators</Link>}
-              {discoveryEnabled && <Link href="/social/discover">Discover</Link>}
-            </div>
             {!section && <div className="social-stories empty:hidden"><SellerStories manage focus={story} /></div>}
             <div id="social-create" className="social-feed-main">
               {!profilesEnabled ? (
@@ -345,6 +331,7 @@ export function SocialPage() {
             </div>
           </div>
           <aside aria-label="Create and shop" className="social-right" hidden={!!section}>
+            <SocialTrending />
             {shortsEnabled && <section className="social-card social-short-card" aria-labelledby="social-short-title">
               <h2 id="social-short-title"><Clapperboard aria-hidden="true" /> Upload a Short</h2>
               <p>Share a quick video and tag the products you love.</p>
@@ -355,11 +342,8 @@ export function SocialPage() {
                 <span className="social-button social-primary">Choose video</span>
               </Link>
             </section>}
-            <SocialTrending />
           </aside>
-        </div>
-      </main>
-    </>
+    </SocialLayout>
   );
 }
 

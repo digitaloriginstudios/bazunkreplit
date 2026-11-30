@@ -284,16 +284,26 @@ try {
     );
     assert.equal(await nav.getByRole("link", { name: "Shorts" }).count(), 0);
     await nav.getByRole("link", { name: "Discover" }).click();
+    await nav.locator('a[aria-current="page"]').filter({ hasText: "Discover" }).waitFor();
     assert.equal(
       await nav
         .getByRole("link", { name: "Discover" })
         .getAttribute("aria-current"),
       "page",
     );
-    assert.equal(
-      await nav.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
-      true,
-    );
+    assert.equal(await nav.evaluate((node) => getComputedStyle(node).position), "static");
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
+    if (viewport.width < 768) {
+      const footer = page.getByTestId("mobile-shop-nav");
+      await footer.getByRole("button", { name: "More", exact: true }).click();
+      const more = page.getByRole("dialog", { name: "More on Bazunk" });
+      await more.getByRole("link", { name: /Social/ }).waitFor();
+      await more.evaluate(panel => Promise.all(panel.getAnimations().map(animation => animation.finished)));
+      const bounds = await more.boundingBox();
+      assert.ok(bounds && Math.abs(bounds.width + bounds.x - viewport.width) < 2);
+      await page.keyboard.press("Escape");
+      await more.waitFor({ state: "hidden" });
+    }
     console.log(
       `Social copyright and admin smoke passed at ${viewport.width}x${viewport.height}.`,
     );

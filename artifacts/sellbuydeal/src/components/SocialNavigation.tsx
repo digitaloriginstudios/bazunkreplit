@@ -4,12 +4,11 @@ import {
   Compass,
   House,
   ListChecks,
-  Plus,
-  UserRound,
   Shirt,
   Settings,
 } from "lucide-react";
-import type { MouseEvent } from "react";
+import { useLayoutEffect, useRef, type MouseEvent } from "react";
+import { flushSync } from "react-dom";
 import { Link, useLocation, useSearch } from "wouter";
 import {
   useRawSettings,
@@ -51,66 +50,82 @@ const destinations = [
   },
 ];
 
-function openProfile(event: MouseEvent<HTMLAnchorElement>) {
-  if (event.currentTarget.hash !== "#social-profile") return;
-  const profile = document.querySelector<HTMLDetailsElement>("#social-profile");
-  if (profile) profile.open = true;
-}
-
-function focusComposer(event: MouseEvent<HTMLAnchorElement>) {
-  if (event.currentTarget.hash !== "#social-create") return;
-  const composer = document.getElementById("social-post-body");
-  if (composer) composer.focus({ preventScroll: true });
-  else {
-    const profile = document.querySelector<HTMLDetailsElement>("#social-profile");
-    if (profile) profile.open = true;
-  }
-}
-
-export function SocialNavigation({
-  shell = false,
-  createHref = "#social-create",
-  profileHref = "#social-profile",
-}: { shell?: boolean; createHref?: string; profileHref?: string } = {}) {
-  const [location] = useLocation();
+export function SocialNavigation() {
+  const [location, navigate] = useLocation();
   const search = useSearch();
   const settings = useRawSettings();
   const loaded = useSettingsLoaded();
+  const track = useRef<HTMLDivElement>(null);
+  const settingsOpen = location === "/social" && new URLSearchParams(search).has("settings");
+
+  useLayoutEffect(() => {
+    const row = track.current;
+    if (!row) return;
+    const positionIndicator = () => {
+      const selected = row.querySelector<HTMLElement>('[aria-current="page"]');
+      row.style.setProperty("--tab-left", `${selected?.offsetLeft ?? 0}px`);
+      row.style.setProperty("--tab-width", `${selected?.offsetWidth ?? 0}px`);
+      if (selected) {
+        const left = selected.offsetLeft;
+        const right = left + selected.offsetWidth - row.clientWidth;
+        row.scrollLeft = Math.min(left, Math.max(row.scrollLeft, right));
+      }
+    };
+    positionIndicator();
+    const observer = new ResizeObserver(positionIndicator);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [location, search, loaded, settings]);
+
+  function changeTab(event: MouseEvent<HTMLAnchorElement>, href: string) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey ||
+        event.shiftKey || event.altKey || !document.startViewTransition ||
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    event.preventDefault();
+    if (href === location + (search ? `?${search}` : "")) return;
+    document.startViewTransition(async () => {
+      flushSync(() => navigate(href));
+      const path = href.split("?")[0];
+      const ready = () => document.querySelector<HTMLElement>(".social-route-content")?.dataset.socialRoute === path;
+      if (ready()) return;
+      // Keep the previous view visible while a lazy route finishes loading.
+      await new Promise<void>(resolve => {
+        const observer = new MutationObserver(() => {
+          if (ready()) finish();
+        });
+        const timeout = window.setTimeout(finish, 700);
+        function finish() {
+          observer.disconnect();
+          window.clearTimeout(timeout);
+          resolve();
+        }
+        observer.observe(document.body, { childList: true, subtree: true });
+      });
+    });
+  }
+
   if (!loaded || !isFeatureEnabled(settings, "social")) return null;
+  const tabs = destinations.filter(item => !item.flag || isFeatureEnabled(settings, item.flag));
+  if (isFeatureEnabled(settings, "social_profiles"))
+    tabs.push({ link: "/social?settings=profile", name: "Social settings", icon: Settings });
+
   return (
-    <nav
-      aria-label="Bazunk Social navigation"
-      className={shell ? "social-side-nav" : "mb-5 flex flex-wrap gap-2 rounded-2xl border bg-card p-2"}
-    >
-      {destinations
-        .filter((item) => !item.flag || isFeatureEnabled(settings, item.flag))
-        .map(({ link, name, icon: Icon }) => {
-          const current =
-            link === "/social"
-              ? location === link && !new URLSearchParams(search).has("settings")
-              : location === link || location.startsWith(link + "/");
+    <nav aria-label="Bazunk Social navigation" className="social-tab-bar">
+      <div ref={track} className="social-tab-track">
+        {tabs.map(({ link, name, icon: Icon }) => {
+          const current = name === "Social settings" ? settingsOpen : link === "/social"
+            ? location === link && !settingsOpen
+            : location === link || location.startsWith(link + "/");
           return (
-            <Link
-              key={link}
-              href={link}
-              aria-current={current ? "page" : undefined}
-              data-social-destination={name.toLowerCase()}
-              className={shell ? "social-side-link" : `inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${current ? "bg-[#4A5CE8] text-white" : "text-foreground hover:bg-muted"}`}
-            >
-              <Icon aria-hidden="true" size={16} />
+            <Link key={link} href={link} onClick={event => changeTab(event, link)}
+              aria-current={current ? "page" : undefined} className="social-tab">
+              <Icon aria-hidden="true" size={19} />
               {name}
             </Link>
           );
         })}
-      {isFeatureEnabled(settings, "social_profiles") && (
-        <Link href="/social?settings=profile" data-social-destination="settings" aria-current={location === "/social" && new URLSearchParams(search).has("settings") ? "page" : undefined} className={shell ? "social-side-link" : "inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-foreground hover:bg-muted"}>
-          <Settings size={16} aria-hidden="true" /> Social settings
-        </Link>
-      )}
-      {shell && <>
-        <a href={createHref} onClick={focusComposer} className="social-side-link social-mobile-create"><Plus size={19} aria-hidden="true" /> Create</a>
-        <a href={profileHref} onClick={openProfile} className="social-side-link social-mobile-profile"><UserRound size={19} aria-hidden="true" /> Profile</a>
-      </>}
+        <span className="social-tab-indicator" aria-hidden="true" />
+      </div>
     </nav>
   );
 }

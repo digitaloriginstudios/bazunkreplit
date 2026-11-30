@@ -78,22 +78,22 @@ export function ShortEngagement({ id, initial }: { id: string; initial: LikeStat
 
   return (
     <section aria-label="Short interactions" className="space-y-2">
-      <div className="flex flex-wrap gap-2">
+      <div className="social-short-actions flex flex-wrap gap-2">
         {likesEnabled && <button type="button" className={activityButton} aria-pressed={current.liked}
           aria-label={`${current.liked ? "Unlike" : "Like"} this Short, ${current.likeCount} likes`} disabled={busy}
           onClick={() => void run(async () => setLike(await request<LikeState>(`${path}/like`, {
             method: current.liked ? "DELETE" : "PUT",
           })))}>
           <Heart size={16} className="mr-1 inline" aria-hidden="true" fill={current.liked ? "currentColor" : "none"} />
-          {current.liked ? "Liked" : "Like"} · {current.likeCount}
+          <span className="social-short-action-label">{current.liked ? "Liked" : "Like"} · </span><span>{current.likeCount}</span>
         </button>}
-        {commentsEnabled && <button type="button" className={activityButton} aria-expanded={thread !== null} disabled={busy}
+        {commentsEnabled && <button type="button" className={activityButton} aria-label={thread ? "Hide comments" : "Comments"} aria-expanded={thread !== null} disabled={busy}
           onClick={() => thread ? setThread(null) : void run(() => loadComments())}>
           <MessageCircle size={16} className="mr-1 inline" aria-hidden="true" />
-          {thread ? "Hide comments" : "Comments"}
+          <span className="social-short-action-label">{thread ? "Hide comments" : "Comments"}</span>
         </button>}
-        {sharingEnabled && <button type="button" className={activityButton} onClick={() => void share()}>
-          <Share2 size={16} className="mr-1 inline" aria-hidden="true" /> Share
+        {sharingEnabled && <button type="button" className={activityButton} aria-label="Share" onClick={() => void share()}>
+          <Share2 size={16} className="mr-1 inline" aria-hidden="true" /><span className="social-short-action-label">Share</span>
         </button>}
       </div>
       {notice && <p role="status" className="text-sm">{notice}</p>}

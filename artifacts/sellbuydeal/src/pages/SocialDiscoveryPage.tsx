@@ -1,8 +1,7 @@
-import { SocialNavigation } from "@/components/SocialNavigation";
+import { SocialLayout } from "@/components/SocialLayout";
 import { useAuth } from "@clerk/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
-import { Navbar } from "@/components/Navbar";
 import { useFeature } from "@/components/FeatureGate";
 import { useMarketplaceRegion } from "@/hooks/useMarketplaceRegion";
 import { useSeoMetadata } from "@/hooks/useSeoMetadata";
@@ -437,6 +436,7 @@ function DiscoveryContent() {
       {!busy && !error && !data?.cards.length && (
         <p>No content matches these filters.</p>
       )}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {data?.cards.map((card) => {
         const href = cardLink(card, data.shares);
         return (
@@ -460,7 +460,7 @@ function DiscoveryContent() {
             </div>
             {card.image && (
               <img
-                className="max-h-96 w-full rounded-lg bg-muted object-contain"
+                className="aspect-[4/3] w-full rounded-lg bg-muted object-cover"
                 loading="lazy"
                 src={card.image}
                 referrerPolicy="no-referrer"
@@ -496,6 +496,7 @@ function DiscoveryContent() {
           </article>
         );
       })}
+      </div>
       {data?.nextPage != null && (
         <button
           className={activityButton}
@@ -518,23 +519,19 @@ export function SocialDiscoveryPage() {
     robots: "noindex, follow",
   });
   return (
-    <>
-      <Navbar />
-      <main className="mx-auto min-h-[65vh] max-w-3xl space-y-4 px-4 py-8">
-        <SocialNavigation />
+    <SocialLayout>
         {!isLoaded ? (
           <p role="status">Loading…</p>
         ) : isSignedIn ? (
           <DiscoveryContent key={userId} />
         ) : (
-          <Link
-            href="/sign-in?redirect_url=%2Fsocial%2Fdiscover"
-            className={activityButton}
-          >
-            Sign in to discover
-          </Link>
+          <section className="social-card social-profile-card space-y-3">
+            <h1 className="text-3xl font-black">Discover</h1>
+            <Link href="/sign-in?redirect_url=%2Fsocial%2Fdiscover" className="social-button social-primary">
+              Sign in to discover
+            </Link>
+          </section>
         )}
-      </main>
-    </>
+    </SocialLayout>
   );
 }
