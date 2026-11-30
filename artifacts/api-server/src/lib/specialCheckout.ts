@@ -1,3 +1,4 @@
+import { featureEnabled } from "./featureFlags.js";
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import { randomUUID } from "crypto";
@@ -102,6 +103,7 @@ export async function startSpecialCheckout(kind:SaleKind,id:string,buyer:string,
     const seller=(await db.execute(sql`SELECT seller_type FROM users WHERE LOWER(email)=LOWER(${sale.seller_email}) LIMIT 1`)).rows[0] as any;
     const sellerType=String(seller?.seller_type??"private").toLowerCase();
     if(!["private","business","sole_trader"].includes(sellerType)) throw new Error("Seller verification is required");
+    if (sellerType === "private" && !await featureEnabled("buyer_protection")) throw new Error("Buyer Protection is temporarily unavailable. Private seller checkout is paused.");
     const category=String(sale.category??"").toLowerCase();
     const item={id:1,quantity:1,priceMinor:minor(sale.price),sellerType,businessRate:percentage(fees[`fee_rate_${category}`],percentage(fees.fee_rate_default,5)),title:sale.title,image:sale.image,sellerEmail:sale.seller_email,category};
     const quote=calculateFees([item],percentage(fees.buyer_protection_percent,6),fees.buyer_protection_fixed_gbp==null?100:minor(fees.buyer_protection_fixed_gbp),sale.price>=50?0:399);
