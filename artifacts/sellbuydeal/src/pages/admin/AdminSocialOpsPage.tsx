@@ -9,11 +9,13 @@ import {
   type SocialContentKind,
 } from "./socialOpsNavigation";
 import { AdminLayout } from "./AdminLayout";
+import { ListingImage, socialListingHref, type SocialListing } from "@/components/SocialMarketplace";
 import { useAdmin } from "@/context/AdminContext";
 import {
   activityButton,
   activityError,
   activityField,
+  productPrice,
 } from "@/lib/socialActivity";
 
 type Overview = {
@@ -597,6 +599,99 @@ function MediaUsage({ request }: { request: Request }) {
   );
 }
 
+type ListingDraft = { id: number; body: string; product: SocialListing; selected: boolean };
+
+function ListingGenerator({ request }: { request: Request }) {
+  const [drafts, setDrafts] = useState<ListingDraft[]>([]);
+  const [username, setUsername] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const selected = drafts.filter(draft => draft.selected);
+
+  async function preview() {
+    setBusy(true);
+    setMessage("");
+    setError("");
+    try {
+      const result = await request<{ drafts: Omit<ListingDraft, "selected">[] }>("/listing-generator");
+      setDrafts(result.drafts.map(draft => ({ ...draft, selected: true })));
+      if (!result.drafts.length) setMessage("No eligible listings are available for a new spotlight.");
+    } catch (err) {
+      setError(activityError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function publish(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage("");
+    setError("");
+    try {
+      const result = await request<{ published: number[]; skipped: number }>("/listing-generator", "POST", {
+        username: username.trim().replace(/^@/, ""),
+        drafts: selected.map(({ id, body }) => ({ id, body })),
+      });
+      const submitted = new Set(selected.map(draft => draft.id));
+      setDrafts(previous => previous.filter(draft => !submitted.has(draft.id)));
+      setMessage(`Published ${result.published.length} to the Social feed. ${result.skipped ? `${result.skipped} skipped because the listing was unavailable or already featured.` : ""}`.trim());
+    } catch (err) {
+      setError(activityError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function update(id: number, changes: Partial<Pick<ListingDraft, "body" | "selected">>) {
+    setDrafts(previous => previous.map(draft => draft.id === id ? { ...draft, ...changes } : draft));
+  }
+
+  return (
+    <form className={panel} onSubmit={publish} aria-busy={busy}>
+      <h2 className="text-lg font-semibold">Social listing generator</h2>
+      <p className="text-sm text-muted-foreground">Preview up to 10 recent listings, edit the captions and publish the selected spotlights to the Social feed.</p>
+      <button className={activityButton} type="button" disabled={busy || drafts.length > 0} onClick={preview}>Generate previews</button>
+      {drafts.length > 0 && (
+        <fieldset className="space-y-3" disabled={busy}>
+          <legend className="sr-only">Review listing posts</legend>
+          <label className="block text-sm font-medium">
+            Bazunk publishing profile
+            <input className={activityField} value={username} onChange={event => setUsername(event.target.value)} placeholder="@bazunk" maxLength={25} required />
+          </label>
+          <div className="grid gap-3 md:grid-cols-2">
+            {drafts.map(draft => (
+              <div key={draft.id} className="space-y-2 rounded-lg border p-3">
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  <input type="checkbox" checked={draft.selected} onChange={event => update(draft.id, { selected: event.target.checked })} />
+                  Include {draft.product.title}
+                </label>
+                <Link href={socialListingHref(draft.product)} className="flex items-center gap-3 text-sm">
+                  <span className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-md bg-muted [&>img]:h-full [&>img]:w-full [&>img]:object-cover">
+                    <ListingImage listing={draft.product} />
+                  </span>
+                  <span>{productPrice(draft.product)} · View listing</span>
+                </Link>
+                <label className="block text-sm">
+                  Caption for {draft.product.title}
+                  <textarea className={activityField} rows={2} maxLength={1000} value={draft.body} onChange={event => update(draft.id, { body: event.target.value })} />
+                </label>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button className={activityButton} disabled={!selected.length || selected.some(draft => !draft.body.trim())} type="submit">Publish selected ({selected.length})</button>
+            <button className={activityButton} type="button" onClick={() => setDrafts([])}>Clear previews</button>
+          </div>
+        </fieldset>
+      )}
+      {message && <p role="status">{message}</p>}
+      {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+    </form>
+  );
+}
+
 export function AdminSocialOpsPage() {
   const request = useOpsRequest();
   const { panel: selected, kind } = readSocialOpsLocation(useSearch());
@@ -621,6 +716,7 @@ export function AdminSocialOpsPage() {
         </nav>
         {selected === "overview" && <OpsOverview request={request} />}
         {selected === "content" && <ContentInventory request={request} kind={kind} />}
+        {selected === "generator" && <ListingGenerator request={request} />}
         {selected === "profiles" && <ProfileQueue request={request} />}
         {selected === "copyright" && <CopyrightQueue request={request} />}
         {selected === "commissions" && <CommissionQueue request={request} />}

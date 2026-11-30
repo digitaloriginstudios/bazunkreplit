@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import { featureEnabled } from "../lib/featureFlags.js";
 import { categoryVisibility } from "../lib/listingVisibility.js";
 import { productIds, socialProduct } from "../lib/socialCatalog.js";
+import { eligibleSocialListing } from "../lib/socialListingPosts.js";
 import { profileOwner } from "./social.js";
 
 const router = Router();
@@ -49,14 +50,18 @@ function visiblePost(viewer: string) {
     WHERE NOT author.banned AND ${unblocked(viewer, sql`p.author_id`)}`;
 }
 
-async function postFields(viewer: string) {
+function visibleGeneratedListing(visibility: ReturnType<typeof sql>) {
+  return sql`AND (NOT p.generated_listing OR EXISTS (SELECT 1 FROM listings
+    WHERE listings.id = p.listing_id AND ${eligibleSocialListing(visibility)}))`;
+}
+
+async function postFields(viewer: string, visibility: ReturnType<typeof sql>) {
   const [likes, saves] = await Promise.all([
     featureEnabled("social_likes"),
     featureEnabled("social_saves"),
   ]);
-  const visibility = await categoryVisibility();
   return sql`p.id::text AS id, p.body, p.created_at AS "createdAt",
-    p.image_type IS NOT NULL AS "hasPhoto",
+    p.image_type IS NOT NULL AS "hasPhoto", p.generated_listing AS "generatedListing",
     (SELECT ${socialProduct(visibility)} FROM listings WHERE listings.id = p.listing_id) AS product,
     profile.username, profile.display_name AS "displayName", p.author_id = ${viewer} AS own,
     EXISTS (SELECT 1 FROM social_follows WHERE follower_id = ${viewer}
@@ -112,8 +117,9 @@ router.get("/social/feed", async (req, res) => {
       : mode === "saved"
         ? sql`AND EXISTS (SELECT 1 FROM social_post_saves WHERE user_id = ${viewer} AND post_id = p.id)`
         : sql.empty();
+  const visibility = await categoryVisibility();
   const { rows } = await db.execute<{ id: string }>(sql`
-    SELECT ${await postFields(viewer)} ${visiblePost(viewer)} ${filter} ${personalFilter} ${shoppingFilter}
+    SELECT ${await postFields(viewer, visibility)} ${visiblePost(viewer)} ${visibleGeneratedListing(visibility)} ${filter} ${personalFilter} ${shoppingFilter}
     ${before ? sql`AND p.id < ${before}` : sql.empty()}
     ORDER BY p.id DESC LIMIT ${pageSize + 1}
   `);
@@ -127,8 +133,9 @@ router.get("/social/posts/:id", async (req, res) => {
   if (!validId(req.params.id) || !(await featureEnabled("social_sharing"))) {
     return void res.status(404).json({ error: "Post unavailable." });
   }
+  const visibility = await categoryVisibility();
   const { rows } = await db.execute(sql`
-    SELECT ${await postFields(viewer)} ${visiblePost(viewer)} AND p.id = ${req.params.id}
+    SELECT ${await postFields(viewer, visibility)} ${visiblePost(viewer)} ${visibleGeneratedListing(visibility)} AND p.id = ${req.params.id}
   `);
   if (!rows[0])
     return void res.status(404).json({ error: "Post unavailable." });
