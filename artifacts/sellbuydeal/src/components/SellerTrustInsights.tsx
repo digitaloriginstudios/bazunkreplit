@@ -1,13 +1,15 @@
+import { useFeature } from "@/components/FeatureGate";
 import { useEffect,useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { ShieldCheck, Star, Truck, MessageCircle, ShoppingBag } from "lucide-react";
 type Reputation={reviews:{total:number;average:number;positive:number;negative:number};positivePercent:number|null;successfulSales:number;repeatBuyers:number;dispatchMedianHours:number|null;replyMedianHours:number|null;profile?:{verified:boolean};memberSince:string|null};
 export function SellerTrustInsights(){
  const {user}=useAuth();
+ const enabled=useFeature("reputation_insights");
  const [data,setData]=useState<Reputation|null>(null),[error,setError]=useState("");
- useEffect(()=>{if(!user?.email)return;let live=true;fetch("/api/sellers/reputation?email="+encodeURIComponent(user.email))
+ useEffect(()=>{if(!enabled||!user?.email)return;let live=true;fetch("/api/sellers/reputation?email="+encodeURIComponent(user.email))
  .then(async r=>{if(!r.ok)throw Error("Reputation data unavailable");return r.json();})
- .then(v=>{if(live)setData(v);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false;};},[user?.email]);
+ .then(v=>{if(live)setData(v);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false;};},[user?.email,enabled]);
  if(!user?.email)return null;
  const metrics=[
   {label:"Verified reviews",value:data?.reviews.total??0,icon:Star},
