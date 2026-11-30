@@ -48,7 +48,7 @@ export async function featureGate(req:Request,res:Response,next:NextFunction){
  const hits=rules.filter(([r])=>r.test(req.path));
  // Gate new activity only; existing balances, claims and order servicing remain accessible.
  if(req.method==="POST" && /^\/listings\/?$/i.test(req.path)) hits.push([/^\/listings$/,"quick_sell"]);
- if(req.method==="POST" && /^\/(?:stripe\/checkout|promotions\/apply|rewards\/session\/start)\/?$/i.test(req.path)) hits.push([/./,"credits"]);
+ if(req.method==="POST" && /^\/(?:stripe\/checkout|promotions\/apply|rewards\/session\/start|treasure-hunt\/claim)\/?$/i.test(req.path)) hits.push([/./,"credits"]);
  if(req.method==="POST" && /^\/cashback\/payouts\/?$/i.test(req.path)) hits.push([/./,"cashback"]);
  if(req.method==="GET" && /^\/social\/posts\/[^/]+\/?$/i.test(req.path)) hits.push([/./,"social_sharing"]);
  if(/^\/social\/feed\/?$/i.test(req.path)){
@@ -57,7 +57,7 @@ export async function featureGate(req:Request,res:Response,next:NextFunction){
  }
  if(req.method==="POST" && /^\/offers\/?$/i.test(req.path)) hits.push([/./,"offers"]);
  if(req.method==="PATCH" && /^\/offers\/[^/]+\/?$/i.test(req.path) && !["decline","decline-counter"].includes(String(req.body?.action))) hits.push([/./,"offers"]);
- if(req.method==="POST" && /^\/listings\/?$/i.test(req.path) && req.body?.premiumVideo===true) hits.push([/./,"product_video"]);
+ if(["POST","PATCH"].includes(req.method) && /^\/listings(?:\/[^/]+)?\/?$/i.test(req.path) && req.body?.premiumVideo===true) { hits.push([/./,"product_video"]); hits.push([/./,"credits"]); }
  for(const [,key] of hits){
    if(!(await featureEnabled(key))){res.status(503).json({error:"Feature temporarily unavailable",feature:key,disabled:true});return;}
  }
