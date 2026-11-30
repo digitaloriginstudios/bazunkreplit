@@ -88,7 +88,7 @@ export async function quoteCart(input: unknown): Promise<CheckoutQuote> {
   const enabled = await featureEnabled("combined_shipping");
   const discountsEnabled = await featureEnabled("multi_item_discount");
   const policyExists = (await db.execute(sql`SELECT to_regclass('public.seller_bundle_policies') AS table_name`)).rows[0]?.table_name;
-  if (!enabled || !policyExists) return calculateFees(items,percentage(fees.buyer_protection_percent,6),fixed,subtotal>=5000?0:399);
+  if ((!enabled && !discountsEnabled) || !policyExists) return calculateFees(items,percentage(fees.buyer_protection_percent,6),fixed,subtotal>=5000?0:399);
   const policyRows = (await db.execute(sql`SELECT seller_email,enabled,combined_shipping_minor,multi_item_discount_percent,min_items FROM seller_bundle_policies WHERE enabled=TRUE`)).rows as any[];
   const policies = new Map(policyRows.map(p=>[String(p.seller_email).toLowerCase(),p]));
   const perSeller = new Map<string,FeeItem[]>();
@@ -111,16 +111,16 @@ export async function quoteCart(input: unknown): Promise<CheckoutQuote> {
     const shares=allocate(discount,units.map(i=>i.priceMinor));
     units.forEach((unit,i)=>adjusted.push({...unit,priceMinor:unit.priceMinor-shares[i]}));
     discountMinor+=discount;
-    const shipping=policy ? Number(policy.combined_shipping_minor) : 0;
+    const shipping=enabled && policy ? Number(policy.combined_shipping_minor) : 0;
     if(!Number.isSafeInteger(shipping)||shipping<0)throw new QuoteError("Invalid seller shipping configuration.",409);
     sellerDelivery.set(email,shipping);
     deliveryMinor+=shipping;
     breakdown.push({sellerEmail:email,itemCount:count,discountMinor:discount,shippingMinor:shipping});
   }
   // Listings without bundle rules retain the legacy checkout-wide delivery rule.
-  if(breakdown.some(b=>!policies.has(b.sellerEmail))) {
+  if(!enabled || breakdown.some(b=>!policies.has(b.sellerEmail))) {
     const fallback=subtotal>=5000?0:399;
-    const key=breakdown.find(b=>!policies.has(b.sellerEmail))!.sellerEmail;
+    const key=(breakdown.find(b=>!policies.has(b.sellerEmail)) ?? breakdown[0]!).sellerEmail;
     sellerDelivery.set(key,(sellerDelivery.get(key)||0)+fallback);
     breakdown.find(b=>b.sellerEmail===key)!.shippingMinor+=fallback;
     deliveryMinor+=fallback;
