@@ -34,6 +34,10 @@ const rules:[RegExp,string][]=[
 export async function featureGate(req:Request,res:Response,next:NextFunction){
  if(req.path.startsWith('/admin')||req.path==='/settings/public'||req.path.startsWith('/health')) return next();
  const hits=rules.filter(([r])=>r.test(req.path));
+ // Gate new activity only; existing balances, claims and order servicing remain accessible.
+ if(req.method==="POST" && /^\/listings\/?$/i.test(req.path)) hits.push([/^\/listings$/,"quick_sell"]);
+ if(req.method==="POST" && /^\/(?:stripe\/apply-credits|promotions\/apply)\/?$/i.test(req.path)) hits.push([/./,"credits"]);
+ if(req.method==="POST" && /^\/cashback\/payouts\/?$/i.test(req.path)) hits.push([/./,"cashback"]);
  if(req.path==="/offers" && req.method==="POST") hits.push([/^\/offers$/,"offers"]);
  for(const [,key] of hits){
    if(!(await featureEnabled(key))){res.status(503).json({error:"Feature temporarily unavailable",feature:key,disabled:true});return;}
