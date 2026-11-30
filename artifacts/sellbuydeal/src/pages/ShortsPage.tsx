@@ -38,6 +38,7 @@ type OwnShort = {
   kind: Kind;
   status: string;
   failure: string | null;
+  products: ProductOption[];
   analytics: {
     opens: number;
     plays: number;
@@ -114,6 +115,102 @@ function transferVideo(url: string, file: File, onProgress: (percent: number) =>
   });
 }
 
+function ShortProductTags({ selected, setSelected }: {
+  selected: ProductOption[];
+  setSelected: React.Dispatch<React.SetStateAction<ProductOption[]>>;
+}) {
+  const request = useSocialActivity();
+  const [query, setQuery] = useState("");
+  const [products, setProducts] = useState<ProductOption[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function search() {
+    setBusy(true);
+    setError("");
+    try {
+      const data = await request<{ products: ProductOption[] }>(
+        `shorts/products?q=${encodeURIComponent(query)}`,
+      );
+      setProducts(data.products);
+      if (!data.products.length) setError("No matching products.");
+    } catch (err) {
+      setError(activityError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+          <div className="space-y-2">
+            <div className="flex items-end gap-2">
+              <label className="flex-1">
+                Tag up to five products
+                <input
+                  className={activityField}
+                  type="search"
+                  maxLength={80}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      if (query.trim().length >= 2) void search();
+                    }
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                className={activityButton}
+                disabled={busy || query.trim().length < 2}
+                onClick={() => void search()}
+              >
+                Search
+              </button>
+            </div>
+            {error && <p role="status" className="text-sm">{error}</p>}
+            {products.length > 0 && (
+              <ul className="max-h-40 overflow-auto rounded-lg border p-2">
+                {products.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className="block w-full p-2 text-left text-sm hover:bg-muted disabled:opacity-50"
+                      disabled={
+                        selected.length >= 5 ||
+                        selected.some((product) => product.id === item.id)
+                      }
+                      onClick={() =>
+                        setSelected((previous) => [...previous, item])
+                      }
+                    >
+                      {item.title}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {selected.map((item) => (
+              <p key={item.id} className="text-sm">
+                {item.title}{" "}
+                <button
+                  type="button"
+                  className="underline"
+                  onClick={() =>
+                    setSelected((previous) =>
+                      previous.filter((product) => product.id !== item.id),
+                    )
+                  }
+                >
+                  Remove
+                </button>
+              </p>
+            ))}
+          </div>
+  );
+}
+
 function UploadForm({ onSaved }: { onSaved: () => void }) {
   const request = useSocialActivity();
   const [kind, setKind] = useState<Kind>("short");
@@ -121,8 +218,6 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
   const [video, setVideo] = useState<File | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [order, setOrder] = useState("");
-  const [query, setQuery] = useState("");
-  const [products, setProducts] = useState<ProductOption[]>([]);
   const [selected, setSelected] = useState<ProductOption[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -154,22 +249,6 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
       });
     return () => controller.abort();
   }, [kind, request]);
-
-  async function search() {
-    setBusy(true);
-    setError("");
-    try {
-      const data = await request<{ products: ProductOption[] }>(
-        `shorts/products?q=${encodeURIComponent(query)}`,
-      );
-      setProducts(data.products);
-      if (!data.products.length) setError("No matching products.");
-    } catch (err) {
-      setError(activityError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function upload(file: File) {
     if (busy || uploading.current || !detailsReady) return;
@@ -272,71 +351,7 @@ function UploadForm({ onSaved }: { onSaved: () => void }) {
             </select>
           </label>
         ) : (
-          <div className="space-y-2">
-            <div className="flex items-end gap-2">
-              <label className="flex-1">
-                Tag up to five products
-                <input
-                  className={activityField}
-                  type="search"
-                  maxLength={80}
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      if (query.trim().length >= 2) void search();
-                    }
-                  }}
-                />
-              </label>
-              <button
-                type="button"
-                className={activityButton}
-                disabled={query.trim().length < 2}
-                onClick={() => void search()}
-              >
-                Search
-              </button>
-            </div>
-            {products.length > 0 && (
-              <ul className="max-h-40 overflow-auto rounded-lg border p-2">
-                {products.map((item) => (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      className="block w-full p-2 text-left text-sm hover:bg-muted disabled:opacity-50"
-                      disabled={
-                        selected.length >= 5 ||
-                        selected.some((product) => product.id === item.id)
-                      }
-                      onClick={() =>
-                        setSelected((previous) => [...previous, item])
-                      }
-                    >
-                      {item.title}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {selected.map((item) => (
-              <p key={item.id} className="text-sm">
-                {item.title}{" "}
-                <button
-                  type="button"
-                  className="underline"
-                  onClick={() =>
-                    setSelected((previous) =>
-                      previous.filter((product) => product.id !== item.id),
-                    )
-                  }
-                >
-                  Remove
-                </button>
-              </p>
-            ))}
-          </div>
+          <ShortProductTags selected={selected} setSelected={setSelected} />
         )}
         {!detailsReady && <p className="text-sm text-muted-foreground">Enter a description{kind === "unboxing" ? " and select a delivered order" : ""} to choose a video.</p>}
         <div className="social-dropzone" onDragOver={(event) => event.preventDefault()}
@@ -389,16 +404,17 @@ function MyVideos({ revision }: { revision: number }) {
 
   const [editing, setEditing] = useState<string | null>(null);
   const [description, setDescription] = useState("");
+  const [tags, setTags] = useState<ProductOption[]>([]);
   const [saving, setSaving] = useState(false);
-  async function saveDescription(id: string) {
+  async function saveVideo(video: OwnShort) {
     if (saving || !description.trim()) return;
     setSaving(true);
     setError("");
     try {
-      const updated = await request<Pick<OwnShort, "caption" | "status">>(`shorts/${id}`, {
-        method: "PATCH", body: { caption: description },
+      const updated = await request<Pick<OwnShort, "caption" | "status" | "products">>(`shorts/${video.id}`, {
+        method: "PATCH", body: { caption: description, ...(video.kind === "short" ? { productIds: tags.map(tag => tag.id) } : {}) },
       });
-      setVideos((current) => current.map((item) => item.id === id ? { ...item, ...updated } : item));
+      setVideos((current) => current.map((item) => item.id === video.id ? { ...item, ...updated } : item));
       setEditing(null);
     } catch (err) {
       setError(activityError(err));
@@ -452,6 +468,7 @@ function MyVideos({ revision }: { revision: number }) {
 
   return (
     <section className="space-y-3">
+      <p className="text-sm text-muted-foreground">Approved affiliates can earn commission when a shopper buys a product tagged in their Short. <Link href="/affiliates/login" className="underline">View affiliate earnings</Link> or <Link href="/affiliates/apply" className="underline">apply to the programme</Link>.</p>
       {loading && <p role="status">Loading your videos…</p>}
       {error && (
         <p role="alert" className="text-red-600">
@@ -469,22 +486,23 @@ function MyVideos({ revision }: { revision: number }) {
             {video.status === "uploading"
               ? "Uploading or processing"
               : video.status === "review"
-                ? "Awaiting moderation"
+                ? "Publishing shortly"
                 : video.status}
           </p>
           {video.failure && (
             <p className="text-sm text-red-600">{video.failure}</p>
           )}
           {["published", "review"].includes(video.status) && (
-            editing === video.id ? <form onSubmit={(event) => { event.preventDefault(); void saveDescription(video.id); }} className="space-y-2">
+            editing === video.id ? <form onSubmit={(event) => { event.preventDefault(); void saveVideo(video); }} className="space-y-2">
               <label className="block">Video description
                 <textarea className={activityField} maxLength={500} value={description} onChange={(event) => setDescription(event.target.value)} disabled={saving} />
               </label>
-              <button type="submit" className={activityButton} disabled={saving || !description.trim()}>Save description</button>
+              {video.kind === "short" && <fieldset disabled={saving}><ShortProductTags selected={tags} setSelected={setTags} /></fieldset>}
+              <button type="submit" className={activityButton} disabled={saving || !description.trim()}>Save video</button>
               <button type="button" className={activityButton} disabled={saving} onClick={() => setEditing(null)}>Cancel</button>
             </form> : <div className="flex flex-wrap gap-2">
               <button type="button" className={activityButton} disabled={removing !== null || saving}
-                onClick={() => { setEditing(video.id); setDescription(video.caption); }}>Edit description</button>
+                onClick={() => { setEditing(video.id); setDescription(video.caption); setTags(video.products ?? []); }}>Edit video</button>
               <button type="button" className={activityButton} disabled={removing !== null || saving} onClick={() => void remove(video.id)}>
                 {removing === video.id ? "Removing…" : "Remove video"}
               </button>
@@ -592,6 +610,7 @@ function ShortCard({ video, active, preferences }: { video: Short; active: boole
               <ShoppingBag size={16} className="mr-1 inline text-orange-400" aria-hidden="true" />Shop products
             </summary>
             <div className="mt-2 flex max-h-36 flex-col gap-1 overflow-auto">
+              <p className="px-2 text-xs">The creator may earn commission on eligible purchases.</p>
               {video.products.flatMap((product) =>
                 product?.available
                   ? [
@@ -599,9 +618,20 @@ function ShortCard({ video, active, preferences }: { video: Short; active: boole
                         key={product.id}
                         className={activityButton}
                         href={`/listing/${encodeURIComponent(product.path)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => track("product", product.id)}
+                        onClick={event => {
+                          track("product", product.id);
+                          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                          event.preventDefault();
+                          const href = event.currentTarget.href;
+                          const controller = new AbortController();
+                          const timeout = window.setTimeout(() => controller.abort(), 3000);
+                          void request(`shorts/${video.id}/products/${product.id}/referral`, {
+                            method: "POST", signal: controller.signal,
+                          }).catch(() => {}).finally(() => {
+                            window.clearTimeout(timeout);
+                            window.location.assign(href);
+                          });
+                        }}
                       >
                         {product.title} · {productPrice(product)}
                       </a>,

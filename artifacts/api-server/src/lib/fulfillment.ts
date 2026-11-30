@@ -1,3 +1,4 @@
+import { shortReferralForCheckout } from "./shortReferral.js";
 import { getFeeSnapshot } from "./checkoutQuote.js";
 import { recordCashbackForSession } from "./cashback.js";
 import { awardReferralMilestone } from "./referrals.js";
@@ -110,10 +111,11 @@ export async function fulfillCartSession(sessionId: string, expectedEmail?: stri
         const buyerTotal = frozen ? frozen.buyerTotalMinor/100 : unitPrice+protectionShare;
         await db.transaction(async tx => {
           const inserted = await tx.execute(sql`
+          WITH referral AS (${shortReferralForCheckout(buyerEmail, l.id, session.created)})
           INSERT INTO orders (id, buyer_email, seller_email, item_title, item_image, price, status,
-                              stripe_session_id, line_no, buyer_protection_fee, seller_fee, seller_type, seller_fee_rate, seller_net, delivery_fee, buyer_total, fee_policy, transaction_currency, address, created_at, updated_at)
+                              stripe_session_id, line_no, buyer_protection_fee, seller_fee, seller_type, seller_fee_rate, seller_net, delivery_fee, buyer_total, fee_policy, transaction_currency, address, created_at, updated_at, short_referral_id, short_affiliate_code)
           VALUES (${orderId}, ${buyerEmail}, ${seller}, ${frozen?.title ?? String(row.title)}, ${frozen?.image ?? (row.image as string | null) ?? null},
-                  ${unitPrice}, 'confirmed', ${sessionId}, ${lineNo}, ${protectionShare}, ${sellerFee}, ${sellerType}, ${businessRate}, ${net}, ${deliveryShare}, ${buyerTotal}, ${feeSnapshot?.policy ?? "legacy"}, ${session.currency?.toUpperCase() ?? null}, ${deliveryAddress}, NOW(), NOW())
+                  ${unitPrice}, 'confirmed', ${sessionId}, ${lineNo}, ${protectionShare}, ${sellerFee}, ${sellerType}, ${businessRate}, ${net}, ${deliveryShare}, ${buyerTotal}, ${feeSnapshot?.policy ?? "legacy"}, ${session.currency?.toUpperCase() ?? null}, ${deliveryAddress}, NOW(), NOW(), (SELECT short_id FROM referral), (SELECT affiliate_code FROM referral))
           ON CONFLICT (stripe_session_id, line_no) DO NOTHING RETURNING id
           `);
           if (inserted.rows.length && frozen?.variantSku) {

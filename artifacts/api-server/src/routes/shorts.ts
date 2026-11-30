@@ -1,4 +1,5 @@
-import { moderateShortFrames } from "../lib/shortScreening.js";
+import { clerkClient, getAuth } from "@clerk/express";
+import { ensureAttribution } from "./affiliates.js";
 import { r2Selected, r2ShortConfigIssues, r2ShortMaxBytes, r2ShortQuota, reserveR2Short, r2ShortPlayback } from "../lib/shortR2.js";
 import { paidOrder, verifiedShort } from "../lib/shortEligibility.js";
 import { logger } from "../lib/logger.js";
@@ -136,11 +137,15 @@ shorts.get("/products", async (req, res) => {
   res.json({ products: rows });
 });
 
+const ownTags = sql`coalesce((SELECT json_agg(json_build_object('id', listings.id, 'title', listings.title)
+  ORDER BY listings.id) FROM social_short_products sp JOIN listings ON listings.id = sp.listing_id
+  WHERE sp.short_id = s.id), '[]'::json) AS products`;
+
 shorts.get("/mine", async (req, res) => {
   const viewer = await profileOwner(req, res);
   if (!viewer) return;
   const { rows } = await db.execute(sql`
-    SELECT s.id, s.caption, s.kind, s.status, s.failure, s.created_at AS "createdAt",
+    SELECT s.id, s.caption, s.kind, s.status, s.failure, s.created_at AS "createdAt", ${ownTags},
       json_build_object(
         'opens', count(e.short_id) FILTER (WHERE e.kind = 'open'),
         'plays', count(e.short_id) FILTER (WHERE e.kind = 'play'),
@@ -308,24 +313,37 @@ shorts.patch("/:id", async (req, res) => {
   const caption = socialText(req.body?.caption, 500);
   if (!socialActivityId.test(id)) return void res.sendStatus(404);
   if (!caption) return void res.status(400).json({ error: "Enter a description of up to 500 characters." });
-  const { rows: [current] } = await db.execute<{ caption: string; status: string }>(sql`
-    SELECT caption, status FROM social_shorts WHERE id = ${id} AND author_id = ${viewer}
-      AND status IN ('review','published')
-  `);
-  if (!current) return void res.sendStatus(404);
-  if (current.caption === caption) return void res.json(current);
-  // The video is unchanged. Screen the edited text before keeping a published Short visible.
-  const screening = await moderateShortFrames(caption, []);
-  const { rows: [updated] } = await db.execute(sql`
-    UPDATE social_shorts SET caption = ${caption},
-      status = CASE WHEN ${screening} = 'clear' THEN status ELSE 'review' END,
-      screening_status = CASE WHEN ${screening} = 'clear' THEN screening_status ELSE ${screening} END
-    WHERE id = ${id} AND author_id = ${viewer} AND status = ${current.status}
-      AND caption = ${current.caption}
-    RETURNING caption, status
-  `);
-  if (!updated) return void res.status(409).json({ error: "That Short changed. Reload My videos and try again." });
-  res.json(updated);
+  const ids = req.body?.productIds === undefined ? undefined : productIds(req.body.productIds, 0, 5);
+  if (ids === null) return void res.status(400).json({ error: "Choose up to five distinct products." });
+  const visibility = ids?.length ? await categoryVisibility() : sql`TRUE`;
+  const result = await db.transaction(async tx => {
+    const { rows: [video] } = await tx.execute<{ kind: string }>(sql`
+      SELECT kind FROM social_shorts WHERE id = ${id} AND author_id = ${viewer}
+        AND status IN ('review','published') FOR UPDATE`);
+    if (!video) return null;
+    if (ids?.length) {
+      if (video.kind !== "short") return "products";
+      const { rows } = await tx.execute(sql`
+        SELECT listings.id FROM listings
+        WHERE listings.id IN (${sql.join(ids.map(listing => sql`${listing}`), sql`, `)})
+          AND ((listings.status = 'active' AND coalesce(listings.quantity, 1) > 0 AND ${visibility})
+            OR EXISTS (SELECT 1 FROM social_short_products WHERE short_id = ${id} AND listing_id = listings.id))
+        ORDER BY listings.id FOR KEY SHARE`);
+      if (rows.length !== ids.length) return "products";
+    }
+    if (ids !== undefined) {
+      await tx.execute(sql`DELETE FROM social_short_products WHERE short_id = ${id}`);
+      if (ids.length) await tx.execute(sql`INSERT INTO social_short_products(short_id, listing_id)
+        VALUES ${sql.join(ids.map(listing => sql`(${id}, ${listing})`), sql`, `)}`);
+    }
+    const { rows: [updated] } = await tx.execute(sql`
+      UPDATE social_shorts s SET caption = ${caption} WHERE id = ${id}
+        RETURNING caption, status, ${ownTags}`);
+    return updated;
+  });
+  if (!result) return void res.sendStatus(404);
+  if (result === "products") return void res.status(400).json({ error: "One or more products cannot be tagged on this video." });
+  res.json(result);
 });
 
 shorts.delete("/:id", async (req, res) => {
@@ -446,6 +464,63 @@ shorts.delete("/:id/comments/:comment", async (req, res) => {
       AND c.author_id = ${viewer} AND c.short_id = ${req.params.id}
       RETURNING c.id`);
   res.sendStatus(rows.length ? 204 : 404);
+});
+
+shorts.post("/:id/products/:listingId/referral", async (req, res) => {
+  const viewer = await profileOwner(req, res);
+  if (!viewer) return;
+  const { id, listingId } = req.params;
+  const target = productIds([Number(listingId)], 1, 1)?.[0];
+  if (!socialActivityId.test(id) || target === undefined) return void res.sendStatus(400);
+  const visibility = await categoryVisibility();
+  const { rows: [candidate] } = await db.execute<{ email: string; seller: string }>(sql`
+    SELECT owner.email, listings.seller_email AS seller
+    FROM social_shorts s JOIN users owner ON owner.id = s.author_id
+    JOIN social_short_products sp ON sp.short_id = s.id
+    JOIN listings ON listings.id = sp.listing_id
+    WHERE s.id = ${id} AND s.kind = 'short' AND s.status = 'published'
+      AND s.author_id <> ${viewer} AND NOT owner.banned AND ${socialUnblocked(viewer, author)}
+      AND listings.id = ${target} AND listings.status = 'active'
+      AND coalesce(listings.quantity, 1) > 0 AND ${visibility}`);
+  if (!candidate) return void res.sendStatus(204);
+  const identity = getAuth(req).userId;
+  if (!identity) return void res.sendStatus(204);
+
+  const [buyer, creators] = await Promise.all([
+    clerkClient.users.getUser(identity),
+    clerkClient.users.getUserList({ emailAddress: [candidate.email.toLowerCase()], limit: 10 }),
+  ]);
+  const email = buyer.primaryEmailAddress;
+  const creator = creators.data.find(user =>
+    user.primaryEmailAddress?.emailAddress.toLowerCase() === candidate.email.toLowerCase() &&
+    user.primaryEmailAddress.verification?.status === "verified");
+  if (!creator || creator.id === buyer.id || !email || email.verification?.status !== "verified") {
+    return void res.sendStatus(204);
+  }
+  const buyerEmail = email.emailAddress.toLowerCase();
+  const sellerEmail = candidate.seller.toLowerCase();
+  if (buyerEmail === sellerEmail || creator.emailAddresses.some(address => {
+    const addressEmail = address.emailAddress.toLowerCase();
+    return addressEmail === buyerEmail || addressEmail === sellerEmail;
+  })) return void res.sendStatus(204);
+
+  await ensureAttribution();
+  await db.execute(sql`
+    INSERT INTO social_short_referrals (buyer_email, listing_id, short_id, affiliate_code)
+    SELECT ${buyerEmail}, ${target}, ${id}, a.code
+    FROM bazunk_affiliates a CROSS JOIN bazunk_affiliate_settings settings
+    JOIN social_shorts s ON s.id = ${id}
+    JOIN social_short_products sp ON sp.short_id = s.id AND sp.listing_id = ${target}
+    JOIN users owner ON owner.id = s.author_id
+    JOIN listings ON listings.id = sp.listing_id
+    WHERE a.user_id = ${creator.id} AND a.status = 'approved'
+      AND settings.id = 1 AND settings.enabled AND settings.rate_bps > 0
+      AND s.status = 'published' AND NOT owner.banned AND ${socialUnblocked(viewer, author)}
+      AND lower(owner.email) = ${candidate.email.toLowerCase()}
+      AND lower(listings.seller_email) = ${sellerEmail}
+      AND listings.status = 'active' AND coalesce(listings.quantity, 1) > 0 AND ${visibility}
+    ON CONFLICT DO NOTHING`);
+  res.sendStatus(204);
 });
 
 shorts.post("/:id/events", async (req, res) => {
