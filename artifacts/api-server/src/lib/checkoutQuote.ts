@@ -78,6 +78,10 @@ export async function quoteCart(input: unknown): Promise<CheckoutQuote> {
     items.push({id,quantity,variantSku:sku || undefined,priceMinor,sellerType,businessRate:percentage(fees[`fee_rate_${category}`],percentage(fees.fee_rate_default,5)),title:String(row.title)+(option ? " · "+option.label : ""),image:option?.image || (row.image ? String(row.image):null),sellerEmail:String(row.seller_email),category});
   }
   const subtotal=items.reduce((sum,item)=>sum+item.priceMinor*item.quantity,0);
+  // Buyer protection is mandatory for protected purchases: pause new private-seller checkout rather than silently remove coverage.
+  if (items.some(item => item.sellerType === "private") && !await featureEnabled("buyer_protection")) {
+    throw new QuoteError("Buyer Protection is temporarily unavailable. Private seller checkout is paused.", 503);
+  }
   const fixed=fees.buyer_protection_fixed_gbp==null ? 100 : minor(fees.buyer_protection_fixed_gbp);
   // Never trust browser discount/shipping totals. Policy is read from the seller's
   // verified settings and frozen in the quote snapshot before charging Stripe.
