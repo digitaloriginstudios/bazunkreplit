@@ -14,6 +14,8 @@ export async function quoteCart(input: unknown): Promise<CheckoutQuote> {
   const counts = new Map<string,{id:number;sku:string;quantity:number}>();
   const totals = new Map<number,number>();
   for (const raw of input) {
+    // Until negotiated checkout has authenticated reservation and settlement, never silently charge list price for an offer.
+    if (raw?.offerId != null || raw?.acceptedOfferId != null || raw?.offerPrice != null) throw new QuoteError("Accepted-offer checkout is not available yet. No payment has been initiated.", 409);
     const id=Number(raw?.id), quantity=Number(raw?.quantity);
     if (!Number.isInteger(id) || id<=0 || !Number.isInteger(quantity) || quantity<1 || quantity>50) throw new QuoteError("Invalid listing or quantity.");
     const sku = raw?.variantSku ?? "";
