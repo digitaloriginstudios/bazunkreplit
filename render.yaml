@@ -39,11 +39,11 @@ services:
       - key: ADMIN_PASSWORD
         sync: false
       - key: PUBLIC_BASE_URL         # the frontend URL
-        value: https://bazunk-web.onrender.com
+        value: https://bazunk-web-purc.onrender.com
       - key: PUBLIC_API_URL          # this API's own URL (Didit webhook)
         sync: false
       - key: CORS_ORIGINS
-        value: https://bazunk-web.onrender.com
+        value: https://bazunk-web-purc.onrender.com
       - key: STRIPE_SECRET_KEY
         sync: false
       - key: STRIPE_PUBLISHABLE_KEY
@@ -86,7 +86,7 @@ services:
         value: /
       - key: VITE_CLERK_PUBLISHABLE_KEY
         sync: false
-      - key: VITE_API_URL            # e.g. https://bazunk-api.onrender.com  (no trailing slash)
+      - key: VITE_API_URL            # e.g. https://bazunk-api-ifqs.onrender.com  (no trailing slash)
         sync: false
     routes:
       - type: rewrite                # SPA fallback so /listing/123 etc. work on refresh
