@@ -100,15 +100,17 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let controller: AbortController | undefined;
     let failures = 0;
+    let loading = false;
 
     const loadSettings = async () => {
       if (disposed) return;
+      loading = true;
       const currentRequest = ++requestId;
       if (retryTimer) clearTimeout(retryTimer);
       controller?.abort();
       controller = new AbortController();
       const activeController = controller;
-      const timeout = setTimeout(() => activeController.abort(), 4500);
+      const timeout = setTimeout(() => activeController.abort(), 15000);
 
       try {
         const response = await fetch(`${API_BASE}/api/settings/public`, {
@@ -132,13 +134,14 @@ export function SiteSettingsProvider({ children }: { children: React.ReactNode }
         retryTimer = setTimeout(loadSettings, delay);
       } finally {
         clearTimeout(timeout);
+        if (currentRequest === requestId) loading = false;
 
       }
     };
 
     void loadSettings();
     const refreshOnFocus = () => {
-      if (document.visibilityState === "visible") void loadSettings();
+      if (!loading && document.visibilityState === "visible") void loadSettings();
     };
     const invalidate = () => {
       setRawSettings(prev=>Object.fromEntries(Object.entries(prev).filter(([key])=>!key.startsWith("feature_"))));
