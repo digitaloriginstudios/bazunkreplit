@@ -4,8 +4,11 @@ import assert from "node:assert/strict";
 const base=(process.env.BAZUNK_API_URL||"https://bazunk-api.onrender.com").replace(/\/$/,"");
 async function get(path) {
  const ctrl=new AbortController(); const timer=setTimeout(()=>ctrl.abort(),20000);
- try {const r=await fetch(base+path,{headers:{Accept:"application/json"},signal:ctrl.signal});const body=await r.json();assert.equal(r.status,200,`${path}: HTTP ${r.status} ${JSON.stringify(body).slice(0,250)}`);return body;}finally{clearTimeout(timer);}
+ try {const r=await fetch(base+path,{headers:{Accept:"application/json"},signal:ctrl.signal});const raw=await r.text();assert.equal(r.status,200,`${path}: HTTP ${r.status} ${raw.slice(0,250)}`);assert.match(r.headers.get("content-type")||"",/application\/json/i,`${path}: expected JSON`);return JSON.parse(raw);}finally{clearTimeout(timer);}
 }
+const publicSettings=await get("/api/settings/public");
+assert.ok(["true","false"].includes(publicSettings.feature_social),"Public Social switch missing or invalid");
+console.log("PASS public Social switch:",publicSettings.feature_social);
 const health=await get("/api/healthz");assert.equal(health.status,"ok");
 const settings=await get("/api/settings/category-visibility");assert.ok(Array.isArray(settings.hidden),"Missing hidden array");
 const hidden=new Set(settings.hidden);
