@@ -43,12 +43,11 @@ test("admin environment metadata does not depend on optional history retrieval",
 });
 
 test("dashboard sidebar never reveals account email; email still available for account tools", () => {
-  assert.match(dashboard, /<p className="font-bold text-gray-900">\{user\.username\}<\/p>/);
-  const marker=dashboard.indexOf("{/* Nav menu — icon rail");
-  assert.ok(marker>0);
-  const sidebar=dashboard.slice(marker-750,marker);
-  assert.doesNotMatch(sidebar, /user\.email/);
-  assert.doesNotMatch(sidebar, /savedProfile\.email/);
+  const start=dashboard.indexOf('<aside className="bz-glass-sidebar"');
+  const end=dashboard.indexOf("</aside>",start);
+  assert.ok(start>=0 && end>start);
+  const sidebar=dashboard.slice(start,end);
+  assert.doesNotMatch(sidebar, /user\??\.email|savedProfile\.email|profileForm\.email/);
   assert.match(dashboard, /savedProfile\.email/);
 });
 
