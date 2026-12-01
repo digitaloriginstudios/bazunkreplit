@@ -27,3 +27,10 @@ test("shared notifications and reputation respect switches",()=>{
  assert.ok(read("api-server/src/routes/notifications.ts").includes('"social_notifications"'));
  assert.ok(read("api-server/src/routes/reviews.ts").includes('featureEnabled("reputation_insights")'));
 });
+
+test("unsupported offer pricing cannot silently become a list-price checkout",()=>{
+ const q=read("api-server/src/lib/checkoutQuote.ts");
+ assert.match(q,/raw\?\.offerId != null \|\| raw\?\.acceptedOfferId != null \|\| raw\?\.offerPrice != null/);
+ assert.ok(q.includes("No payment has been initiated."));
+ for(const route of ["stripe","mobileCheckout"]) assert.ok(read("api-server/src/routes/"+route+".ts").includes("await quoteCart("));
+});
