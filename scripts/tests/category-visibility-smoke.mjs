@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Read-only smoke checks. Never toggle categories or create Stripe sessions against production.
 import assert from "node:assert/strict";
-const base=(process.env.BAZUNK_API_URL||"https://bazunk-api.onrender.com").replace(/\/$/,"");
+const base=(process.env.BAZUNK_API_URL||"https://bazunk-api-ifqs.onrender.com").replace(/\/$/,"");
 async function get(path) {
  const ctrl=new AbortController(); const timer=setTimeout(()=>ctrl.abort(),20000);
  try {const r=await fetch(base+path,{headers:{Accept:"application/json"},signal:ctrl.signal});const raw=await r.text();assert.equal(r.status,200,`${path}: HTTP ${r.status} ${raw.slice(0,250)}`);assert.match(r.headers.get("content-type")||"",/application\/json/i,`${path}: expected JSON`);return JSON.parse(raw);}finally{clearTimeout(timer);}
