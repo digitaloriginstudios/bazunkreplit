@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { designSettingKey, parseDesignPalette, type DesignArea, type DesignMode } from "@/design-system/palette";
 import {installDesignPreviewBridge} from "@/design-system/previewBridge";
 
-const API_BASE=(import.meta.env.VITE_API_URL||import.meta.env.VITE_API_BASE_URL||"https://bazunk-api.onrender.com").replace(/\/$/,"");
+const API_BASE=(import.meta.env.VITE_API_URL||import.meta.env.VITE_API_BASE_URL||"https://bazunk-api-ifqs.onrender.com").replace(/\/$/,"");
 
 export interface SiteSettings {
   site_name: string;
