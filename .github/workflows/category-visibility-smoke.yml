@@ -23,5 +23,5 @@ jobs:
         run: sleep 150
       - name: Read-only category visibility smoke tests
         env:
-          BAZUNK_API_URL: https://bazunk-api.onrender.com
+          BAZUNK_API_URL: https://bazunk-api-ifqs.onrender.com
         run: node scripts/tests/category-visibility-smoke.mjs
