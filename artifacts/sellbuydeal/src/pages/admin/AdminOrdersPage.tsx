@@ -1,3 +1,4 @@
+import { NewBuyerOfferAdmin } from "@/components/admin/NewBuyerOfferAdmin";
 import { useEffect,useState,useRef } from "react";
 import { Search,RefreshCw,Package,Truck,ShieldCheck,RotateCcw,XCircle,ChevronRight,CreditCard } from "lucide-react";
 import { AdminLayout } from "./AdminLayout";
@@ -65,7 +66,7 @@ export function AdminOrdersPage(){const {authFetch}=useAdmin();const [orders,set
   <AdminMetric label="Open disputes" value={disputes} icon={ShieldCheck} tone="orange"/>
   <AdminMetric label="Delivery exceptions" value={deliveryExceptions} icon={Truck} tone="violet"/>
  </section>
- <CheckoutRecoveryAdmin />
+ <NewBuyerOfferAdmin/><CheckoutRecoveryAdmin/>
  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-[#172541]">
     <label className="text-sm font-bold text-slate-900 dark:text-white">Payment status
       <select value={paymentFilter} onChange={e=>{setPaymentFilter(e.target.value);setSelectedOrderIds([]);}}
