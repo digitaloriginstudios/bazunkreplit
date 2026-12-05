@@ -1,0 +1,16 @@
+name: New buyer margin regression
+on:
+  pull_request:
+    paths:
+      - 'artifacts/api-server/src/lib/newBuyer*'
+      - 'artifacts/api-server/src/lib/marketplaceFees.ts'
+      - '.github/workflows/new-buyer-margin.yml'
+jobs:
+  margin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npx --yes --package=tsx@4.20.6 tsx --test artifacts/api-server/src/lib/newBuyerMargin.test.ts

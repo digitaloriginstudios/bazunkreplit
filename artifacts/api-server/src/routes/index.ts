@@ -1,3 +1,4 @@
+import newBuyerOffersRouter from "./newBuyerOffers.js";
 import swapsRouter from "./swaps.js";
 import marketplacePreferencesRouter from "./marketplacePreferences.js";
 import { Router, type IRouter } from "express";
@@ -111,6 +112,7 @@ router.use(mobileCheckoutRouter);
 // Before legacy admin routes so real ledger endpoints supersede promotional-only settings.
 router.use(cashbackRouter);
 router.use(affiliatesRouter);
+router.use(newBuyerOffersRouter);
 router.use(adminRouter);
 router.use(setupRouter);
 router.use(productsRouter);

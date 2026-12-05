@@ -9,7 +9,7 @@ import {
 import { Link } from "wouter";
 import { useCurrency } from "@/context/CurrencyContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRawSettings } from "@/context/SiteSettingsContext";
 import { useTheme } from "next-themes";
 import { readSection,sectionStyle } from "@/design-system/sectionAppearance";
@@ -87,6 +87,8 @@ export function Hero() {
   const { t } = useLanguage();
   const [sellOpen, setSellOpen] = useState(false);
   const [introOpen, setIntroOpen] = useState(false);
+  const [offer, setOffer] = useState<{active:boolean;maxMinor:number;minimumMinor:number}|null>(null);
+  useEffect(()=>{let live=true;fetch("/api/public/new-buyer-offer",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(v=>{if(live)setOffer(v);}).catch(()=>{});return()=>{live=false;};},[]);
   const featureSettings = useRawSettings();
   const {isActive:categoryIsActive} = usePublicCategoryVisibility();
   const {resolvedTheme}=useTheme();
@@ -140,7 +142,7 @@ export function Hero() {
               <Link href="/sell" className="!text-white hover:!text-orange-200">✓ Sell your items on Bazunk</Link>
             </div>
             <button type="button" onClick={() => setIntroOpen(true)} className="bz-intro-trigger mt-7 flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left text-sm transition-colors">
-              <span><span className="font-extrabold">New to Bazunk?</span> Discover the {currency.symbol}5 introductory credit offer and its conditions.</span>
+              <span><span className="font-extrabold">New to Bazunk?</span> {offer?.active ? `Discover up to £${(offer.maxMinor/100).toFixed(2)} off a qualifying second purchase.` : "Discover shopping and Buyer Protection."}</span>
               <ArrowRight className="h-5 w-5 shrink-0" />
             </button>
           </motion.div>
@@ -227,8 +229,8 @@ export function Hero() {
             <h2 id="bz-intro-title">A little extra for your first purchases</h2>
             <p className="bz-intro-lead">Discover the new-buyer benefits available on qualifying purchases.</p>
             <div className="bz-intro-perks">
-              <div><Gift aria-hidden="true" /><strong>{currency.symbol}5 new-buyer credit</strong><span>Applied to your first or second qualifying purchase.</span></div>
-              <div><ShieldCheck aria-hidden="true" /><strong>Buyer Protection fee covered</strong><span>Bazunk covers the protection fee on your first qualifying purchase.</span></div>
+              {offer?.active && <div><Gift aria-hidden="true" /><strong>Up to £{(offer.maxMinor/100).toFixed(2)} off</strong><span>Qualifying second purchase of at least £{(offer.minimumMinor/100).toFixed(2)}; subject to available margin.</span></div>}
+              <div><ShieldCheck aria-hidden="true" /><strong>Buyer Protection</strong><span>Applicable fees are shown at checkout.</span></div>
             </div>
             <p className="bz-intro-terms">Eligibility, qualifying-purchase requirements and Buyer Protection terms apply. Eligible items that don't arrive or aren't as described may qualify for a refund under the protection policy.</p>
             <div className="bz-intro-actions">
