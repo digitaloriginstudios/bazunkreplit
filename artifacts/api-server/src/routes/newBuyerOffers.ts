@@ -34,4 +34,10 @@ router.put("/admin/new-buyer-offer",requireAdmin,async(req,res)=>{
  res.json(next);
  }catch{res.status(503).json({error:"Could not save promotion policy"});}
 });
+router.get("/admin/new-buyer-offer/eligibility",requireAdmin,async(_req,res)=>{
+ try{await ensureNewBuyerRedemptions();
+ const rows=(await db.execute(sql`SELECT left(md5(buyer_id),12) AS account_reference,state,discount_minor,created_at FROM new_buyer_redemptions ORDER BY created_at DESC LIMIT 100`)).rows;
+ res.setHeader("Cache-Control","no-store");res.json({checkoutReady,rows,eligibilityVerified:false});
+ }catch{res.status(503).json({error:"Eligibility ledger unavailable"});}
+});
 export default router;
