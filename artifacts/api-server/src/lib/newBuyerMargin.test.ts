@@ -26,3 +26,11 @@ test("rejects inconsistent seller payout",()=>{
  const u=units(10000);u[0]!.sellerNetMinor++;
  assert.equal(newBuyerMargin({units:u,costUpperBoundMinor:0,eligible:true}).discountMinor,0);
 });
+
+import {buyerEligibility} from "./newBuyerEligibility.js";
+test("requires verified identity, exactly one completed purchase and unused identity",()=>{
+ const valid={authenticated:true,accountId:"buyer",identityVerified:true,verifiedCompletedPurchases:1,accountAgeDays:10,identityAlreadyRedeemed:false,accountAlreadyRedeemed:false};
+ assert.equal(buyerEligibility(valid).eligible,true);
+ for(const override of [{authenticated:false},{identityVerified:false},{identityAlreadyRedeemed:null},{identityAlreadyRedeemed:true},{accountAlreadyRedeemed:true},{verifiedCompletedPurchases:null},{verifiedCompletedPurchases:0},{verifiedCompletedPurchases:2},{accountAgeDays:31}])
+ assert.equal(buyerEligibility({...valid,...override}).eligible,false);
+});
