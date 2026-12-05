@@ -31,6 +31,19 @@ export async function reserveNewBuyerRedemption(buyerId:string,checkoutId:string
     throw Error("Invalid promotion reservation");
   await ensureNewBuyerRedemptions();
   return db.transaction(async tx=>{
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('new_buyer_offer_budget'))`);
+    const policyRow=(await tx.execute(sql`SELECT value FROM site_settings WHERE key='new_buyer_offer_policy'`)).rows[0];
+    if(!policyRow)return false;
+    const policy=JSON.parse(String(policyRow.value));
+    if(policy.enabled!==true||!Number.isSafeInteger(policy.monthlyBudgetMinor)||policy.monthlyBudgetMinor<0||
+       !Number.isSafeInteger(policy.maxMinor)||discountMinor>policy.maxMinor)return false;
+    const prior=await tx.execute(sql`SELECT 1 FROM new_buyer_redemptions WHERE buyer_id=${buyerId} AND checkout_id=${checkoutId} AND discount_minor=${discountMinor} AND state='reserved'`);
+    if(prior.rows.length)return true;
+    // Count all open reservations, including previous months, plus this month's consumed offers.
+    const usage=(await tx.execute(sql`SELECT COALESCE(sum(discount_minor),0)::text AS used FROM new_buyer_redemptions
+      WHERE state='reserved' OR (state IN ('paid','refunded') AND created_at>=date_trunc('month',NOW(),'UTC'))`)).rows[0];
+    const used=Number(usage?.used);
+    if(!Number.isSafeInteger(used)||used<0||used+discountMinor>policy.monthlyBudgetMinor)return false;
     const inserted=await tx.execute(sql`INSERT INTO new_buyer_redemptions(buyer_id,checkout_id,discount_minor,state)
       VALUES(${buyerId},${checkoutId},${discountMinor},'reserved') ON CONFLICT DO NOTHING RETURNING buyer_id`);
     if(inserted.rows.length) return true;
