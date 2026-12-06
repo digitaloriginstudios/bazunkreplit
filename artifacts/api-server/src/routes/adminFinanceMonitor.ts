@@ -3,7 +3,14 @@ import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import { getUncachableStripeClient } from "../stripeClient.js";
 
+import { diagnoseStripe } from "../stripeDiagnostics.js";
+import { requireAdmin } from "../middlewares/adminAuth.js";
 const router=Router();
+router.get("/admin/finance/stripe-diagnostics",requireAdmin,async (_req,res)=>{
+ res.setHeader("Cache-Control","private,no-store");
+ const result=await diagnoseStripe();
+ res.status(result.ok?200:503).json(result);
+});
 type Issue={id:string;kind:string;severity:"warning"|"critical"|"info";title:string;detail:string;href:string;amountGbp?:number};
 let cache:{at:number;value:unknown}|null=null;
 
