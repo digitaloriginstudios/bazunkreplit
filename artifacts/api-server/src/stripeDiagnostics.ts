@@ -1,4 +1,4 @@
-import {validatedKey} from "./stripeEnvironment";
+import {validatedKey} from "./stripeEnvironment.js";
 export async function diagnoseStripe(env:NodeJS.ProcessEnv=process.env, request=fetch) {
  const mode=env.STRIPE_MODE;
  const expected=env.STRIPE_ACCOUNT_ID;
