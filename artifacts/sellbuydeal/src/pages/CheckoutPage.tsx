@@ -105,6 +105,7 @@ export function CheckoutPage() {
       .then(async (r) => { const data = await r.json(); if (!r.ok) throw new Error(data.error || "Payment verification unavailable"); return data as { success?: boolean; error?: string }; })
       .then((data) => {
         if (data.success) {
+          sessionStorage.removeItem("bazunk-checkout-attempt");
           clearCart();
           refreshBalance();
           setPlaced(true);
@@ -142,11 +143,14 @@ export function CheckoutPage() {
           if (token) await fetch("/api/checkout-recovery/save", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({items:JSON.parse(cartKey),consent:recoveryConsent}) });
         } catch { /* Optional recovery never blocks payment. */ }
       }
+      const attempt = sessionStorage.getItem("bazunk-checkout-attempt") ?? crypto.randomUUID();
+      sessionStorage.setItem("bazunk-checkout-attempt",attempt);
       const res = await fetch("/api/stripe/checkout-cart", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email,
+          attempt,
           name: user?.name,
           items: items.map((i) => ({
             id: i.product.id,
@@ -162,13 +166,14 @@ export function CheckoutPage() {
           deliveryGbp: delivery,
         }),
       });
-      const data = await res.json() as { url?: string; freeOrder?: boolean; error?: string };
+      const data = await res.json() as { url?: string; freeOrder?: boolean; expired?:boolean; error?: string };
 
 
       if (data.url) {
         window.location.href = data.url;
         return;
       }
+      if (data.expired) sessionStorage.removeItem("bazunk-checkout-attempt");
       if(res.status===409)setQuoteRevision(value=>value+1);
       throw new Error(data.error ?? "Failed to start checkout");
     } catch (err: unknown) {

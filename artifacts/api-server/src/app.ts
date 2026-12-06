@@ -5,7 +5,7 @@ import { clerkMiddleware } from "@clerk/express";
 import router from "./routes/index.js";
 import {handleSwapWebhook,runSwapNotifications} from "./routes/swaps.js";
 import { logger } from "./lib/logger.js";
-import { WebhookHandlers } from "./webhookHandlers.js";
+import { InvalidStripeWebhook, WebhookHandlers } from "./webhookHandlers.js";
 import { handleDiditWebhook } from "./routes/verification.js";
 
 import { completeAliExpressAuthorization } from "./lib/aliexpressOAuth.js";
@@ -38,8 +38,9 @@ app.post(
       await WebhookHandlers.processWebhook(req.body as Buffer, sig);
       res.status(200).json({ received: true });
     } catch (err: unknown) {
-      logger.error({ err }, "Webhook processing error");
-      res.status(400).json({ error: "Webhook processing error" });
+      const invalid = err instanceof InvalidStripeWebhook;
+      if (!invalid) logger.error("Stripe webhook processing failed");
+      res.status(invalid ? 400 : 503).json({ error: invalid ? "Invalid Stripe webhook" : "Webhook processing unavailable" });
     }
   }
 );
