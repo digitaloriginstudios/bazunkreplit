@@ -1,3 +1,4 @@
+import { startPayoutWorker } from "./lib/payoutWorker.js";
 import { startShortCommissionVerification } from "./routes/affiliates.js";
 import { socialOpsMigrations } from "./lib/socialOpsMigrations.js";
 import { startShortProcessing } from "./lib/shortProcessing.js";
@@ -850,6 +851,11 @@ async function runAppMigrations() {
 
   // ── Reviews & seller reputation ──
   await run(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipped_at TIMESTAMP WITH TIME ZONE`, "orders.shipped_at");
+  await run(sql`CREATE TABLE IF NOT EXISTS web_checkout_attempts (
+    id TEXT PRIMARY KEY, email TEXT NOT NULL, params JSONB NOT NULL,
+    session_id TEXT UNIQUE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  ); ALTER TABLE orders ADD COLUMN IF NOT EXISTS payout_retry_at TIMESTAMPTZ;
+     ALTER TABLE orders ADD COLUMN IF NOT EXISTS payout_transferred_at TIMESTAMPTZ`, "payment_attempts_and_payout_retry");
   await run(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMP WITH TIME ZONE`, "orders.delivered_at");
   await run(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_status TEXT`, "orders.tracking_status");
   await run(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_eta TIMESTAMP WITH TIME ZONE`, "orders.tracking_eta");
@@ -1070,6 +1076,7 @@ app.listen(port, (err?: Error) => {
 });
 
 runAppMigrations()
+  .then(startPayoutWorker)
   .then(startAliExpressRenewal)
   // Install price-drop/restock change tracking before routine listing edits.
   // Failure is logged without interrupting unrelated storefront services.

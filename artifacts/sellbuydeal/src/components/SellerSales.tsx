@@ -11,6 +11,7 @@ interface SaleRow {
   tracking_number: string | null; carrier: string | null; address: string | null;
   tracking_status?: string | null; tracking_last_event?: string | null; tracking_updated_at?: string | null;
   created_at: string; shipped_at: string | null; buyer_name: string; buyer_email: string;
+  delivered_at?: string; payout_transferred_at?: string;
   seller_fee?: string; seller_fee_rate?: string; seller_type?: string; seller_net?: string; payout_status?: string; stripe_transfer_id?: string; refunded_total?: string;
   my_review_rating: number | null; buyer_review_rating: number | null;
 }
@@ -125,6 +126,7 @@ export function SellerSales() {
       {rows && rows.length > 0 && (
         <div className="divide-y divide-gray-50">
           {rows.map(s => {
+            const releaseOn = s.delivered_at ? new Date(new Date(s.delivered_at).getTime() + 7 * 24 * 60 * 60 * 1000) : null;
             const st = STATUS[s.status] ?? STATUS.pending;
             const canDispatch = ["confirmed", "preparing", "pending"].includes(s.status);
             const canReview = ["shipped", "out_for_delivery", "delivered"].includes(s.status);
@@ -148,7 +150,7 @@ export function SellerSales() {
                   <p className="font-bold text-gray-900 text-sm">{formatPrice(parseFloat(s.price))}</p>
                   <p className="text-xs text-gray-500">Selling fee: {formatPrice(Number(s.seller_fee ?? 0))}{Number(s.seller_fee)>0 ? " · protection & support included" : " · no seller commission"}</p>
                   <p className="text-xs font-bold text-emerald-600">Net sale amount: {formatPrice(Number(s.seller_net ?? (Number(s.price)-Number(s.seller_fee??0))))}</p>
-                  <p className="text-xs text-gray-500">{s.status === "refunded" ? "Payment refunded — do not dispatch" : s.payout_status === "paid" ? "Transferred to your Stripe account" : "Awaiting payout release"}</p>
+                  <p className="text-xs text-gray-500">{s.status === "refunded" ? "Payment refunded — do not dispatch" : s.payout_status === "paid" ? (s.payout_transferred_at ? "Transferred " + new Date(s.payout_transferred_at).toLocaleDateString("en-GB") : "Transferred to your Stripe account") : s.payout_status === "release_failed" ? "Payout awaiting retry" : releaseOn && releaseOn.getTime() > Date.now() ? "Payout eligible from " + releaseOn.toLocaleString("en-GB") : "Awaiting payout release"}</p>
                   <span className={`inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${st.cls}`}>{st.label}</span>
                 </div>
                 <div className="flex gap-2 flex-shrink-0">

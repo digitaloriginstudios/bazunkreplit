@@ -4,7 +4,7 @@ import { getUncachableStripeClient } from "../stripeClient.js";
 import { assertPayoutHoldElapsed } from "./payoutHold.js";
 import { FEE_POLICY, minor } from "./marketplaceFees.js";
 
-/** Serialises settlement actions for the same Stripe payment. No automatic release. */
+/** Serialises settlement actions for the same Stripe payment. */
 async function withOrder<T>(id:string, fn:(tx:any,order:any,stripe:any,session:any,refundedMinor:number,hasPendingRefund:boolean)=>Promise<T>):Promise<T> {
   const stripe=await getUncachableStripeClient();
   return db.transaction(async tx=>{
@@ -66,6 +66,16 @@ export async function refundOrder(id:string,requested?:number,metadata:Record<st
 export async function releaseOrderPayout(id:string) {
   return withOrder(id,async(tx,order,stripe,session,refunded,pending)=>{
     if(order.fee_policy!==FEE_POLICY)throw new Error("Only orders using the new fee snapshot can be released here. Reconcile historical payouts separately.");
+    if (!order.stripe_transfer_id && session.livemode === true) {
+      for await (const transfer of stripe.transfers.list({transfer_group:`bazunk-${session.id}`,limit:100})) {
+        if (transfer.metadata?.bazunk_order_id !== id || transfer.source_transaction !== session.payment_intent.latest_charge?.id) continue;
+        await tx.execute(sql`UPDATE orders SET stripe_transfer_id=${transfer.id},payout_status='paid',
+          payout_transferred_at=to_timestamp(${transfer.created}),updated_at=now() WHERE id=${id}`);
+        order.stripe_transfer_id = transfer.id;
+        order.payout_status = "paid";
+        break;
+      }
+    }
     if(pending)throw new Error("Wait for the pending buyer refund to resolve before reconciling or releasing payout.");
     const reconciled=await syncNet(tx,order,stripe,refunded);
     if(order.stripe_transfer_id)return {transferId:order.stripe_transfer_id,alreadyReleased:true,...reconciled};
@@ -100,8 +110,10 @@ export async function releaseOrderPayout(id:string) {
       throw new Error("Seller's Stripe recipient account is not ready for transfers and payouts.");
     const charge=session.payment_intent.latest_charge;
     if(!charge?.id)throw new Error("Payment charge is not available.");
+    const balance = charge.balance_transaction && await stripe.balanceTransactions.retrieve(charge.balance_transaction);
+    if (balance?.status !== "available" || balance.currency !== "gbp") throw new Error("Order proceeds are not available for GBP settlement yet.");
     const transfer=await stripe.transfers.create({amount:reconciled.netMinor,currency:"gbp",destination:seller.stripe_account_id,source_transaction:charge.id,transfer_group:`bazunk-${session.id}`,metadata:{bazunk_order_id:id}},{idempotencyKey:`order-payout-${id}`});
-    await tx.execute(sql`UPDATE orders SET stripe_transfer_id=${transfer.id},payout_status='paid',updated_at=NOW() WHERE id=${id}`);
+    await tx.execute(sql`UPDATE orders SET stripe_transfer_id=${transfer.id},payout_status='paid',payout_transferred_at=to_timestamp(${transfer.created}),updated_at=NOW() WHERE id=${id}`);
     return {transferId:transfer.id,netMinor:reconciled.netMinor,payoutStatus:"paid"};
   });
 }

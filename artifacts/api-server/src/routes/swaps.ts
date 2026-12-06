@@ -243,7 +243,7 @@ router.post("/swaps/offers/:id/payment/checkout",async(req,res)=>{
  const session=p.session_id?await stripe.checkout.sessions.retrieve(String(p.session_id)):await stripe.checkout.sessions.create({
  mode:"payment",payment_method_types:["card"],customer_email:email,
  line_items:[{price_data:{currency:"gbp",unit_amount:Number(p.amount_minor)+Number(p.fee_minor),product_data:{name:"Bazunk Swap test cash adjustment"}},quantity:1}],
- metadata:{kind:"bazunk_swap",offer_id:id,payment_id:String(p.id)},
+ metadata:{platform:"bazunk",kind:"bazunk_swap",offer_id:id,payment_id:String(p.id)},
  success_url:"https://bazunk.com/dashboard/swaps?payment=return",cancel_url:"https://bazunk.com/dashboard/swaps?payment=cancel"
  },{idempotencyKey:"swap-test-"+String(p.id)});
  await db.execute(sql`UPDATE swap_payments SET session_id=${session.id} WHERE id=${p.id} AND (session_id IS NULL OR session_id=${session.id})`);
@@ -449,7 +449,7 @@ router.post("/admin/swaps/payments/:id/refund",async(req,res)=>{
  if(row.status==="paid"){await tx.execute(sql`UPDATE swap_payments SET status='refund_pending',updated_at=NOW() WHERE id=${id}`);await tx.execute(sql`INSERT INTO swap_admin_audit(subject_id,action,reason) VALUES(${id},'test_refund_requested',${reason.trim()})`);}
  return row;
  });
- const refund=await stripe.refunds.create({payment_intent:String(p.intent_id),amount:Number(p.amount_minor)+Number(p.fee_minor),metadata:{kind:"bazunk_swap",payment_id:id}},{idempotencyKey:"swap-test-refund-"+id});
+ const refund=await stripe.refunds.create({payment_intent:String(p.intent_id),amount:Number(p.amount_minor)+Number(p.fee_minor),metadata:{platform:"bazunk",kind:"bazunk_swap",payment_id:id}},{idempotencyKey:"swap-test-refund-"+id});
  if(refund.status==="succeeded")await db.execute(sql`UPDATE swap_payments SET status='refunded',updated_at=NOW() WHERE id=${id} AND status='refund_pending'`);
  res.json({status:refund.status,preview:true});
  }catch(e){res.status(e instanceof SwapConflict?409:503).json({error:e instanceof SwapConflict?e.message:"Test refund unavailable; reconcile before retrying"});}

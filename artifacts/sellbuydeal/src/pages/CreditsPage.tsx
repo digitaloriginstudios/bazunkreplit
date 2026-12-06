@@ -90,6 +90,7 @@ export function CreditsPage() {
         });
         const data = await res.json();
         if (data.success) {
+          sessionStorage.removeItem("bazunk-credits-attempt");
           const gbpAdded = data.creditsAdded ?? 0;
           setCreditsAdded(gbpToCredits(gbpAdded));
           setSuccess(true);
@@ -113,7 +114,9 @@ export function CreditsPage() {
     setLoading(true);
     setError(null);
     try {
-      const body: Record<string, unknown> = { email: user.email, name: user.name };
+      const attempt = sessionStorage.getItem("bazunk-credits-attempt") ?? crypto.randomUUID();
+      sessionStorage.setItem("bazunk-credits-attempt",attempt);
+      const body: Record<string, unknown> = { email: user.email, name: user.name, attempt };
       if (isCustom) {
         body.customAmount = basePrice;
       } else {
@@ -128,6 +131,7 @@ export function CreditsPage() {
       if (data.url) {
         window.location.href = data.url;
       } else {
+        if (data.expired) sessionStorage.removeItem("bazunk-credits-attempt");
         setError(data.error ?? "Failed to start checkout");
         setLoading(false);
       }

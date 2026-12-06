@@ -121,7 +121,7 @@ export async function startSpecialCheckout(kind:SaleKind,id:string,buyer:string,
         ...(quote.buyerProtectionMinor?[{price_data:{currency:"gbp",unit_amount:quote.buyerProtectionMinor,product_data:{name:"Buyer Protection"}},quantity:1}]:[]),
         ...(quote.deliveryMinor?[{price_data:{currency:"gbp",unit_amount:quote.deliveryMinor,product_data:{name:"Delivery"}},quantity:1}]:[])
       ],
-      metadata:{type:"special_sale",kind,source:sale.source,saleId:id,buyerEmail:buyer,
+      metadata:{platform:"bazunk",type:"special_sale",kind,source:sale.source,saleId:id,buyerEmail:buyer,
         sellerEmail:sale.seller_email,feePolicy:quote.policy,...(sale.variantSku ? {variantSku:sale.variantSku,supplierSku:sale.supplierSku ?? ""} : {}),
         priceMinor:String(item.priceMinor),protectionMinor:String(quote.buyerProtectionMinor),
         sellerFeeMinor:String(quote.units[0].sellerFeeMinor),sellerNetMinor:String(quote.units[0].sellerNetMinor),

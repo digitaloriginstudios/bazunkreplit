@@ -87,7 +87,7 @@ router.post("/orders/:id/postage/checkout",async(req,res)=>{
    mode:"payment",customer_email:seller,
    line_items:[{price_data:{currency:"gbp",unit_amount:amount,product_data:{name:"Postage label for order "+order.id}},quantity:1}],
    success_url:origin+"/dashboard?postage=success",cancel_url:origin+"/dashboard?postage=cancel",
-   metadata:{type:"shippo_postage",labelOrderId:id}
+   metadata:{platform:"bazunk",type:"shippo_postage",labelOrderId:id}
   },{idempotencyKey:"postage-checkout-"+id});
   await db.execute(sql`UPDATE shippo_label_orders SET stripe_session_id=${session.id},status='checkout',updated_at=NOW() WHERE id=${id}`);
   res.json({url:session.url});

@@ -94,11 +94,11 @@ router.get("/dashboard/seller-metrics",async(req,res)=>{
   SELECT COUNT(*) FILTER (WHERE status NOT IN ('cancelled','refunded') AND COALESCE(payout_status,'')<>'test_no_payout')::int sales,
     COUNT(*) FILTER (WHERE status='delivered')::int delivered,
     COALESCE(SUM(CASE WHEN status NOT IN('cancelled','refunded') THEN seller_net ELSE 0 END),0)::numeric sales_net,
-    COALESCE(SUM(CASE WHEN status='delivered' AND fee_policy='private-buyer-business-seller-v1'
+    COALESCE(SUM(CASE WHEN status='delivered' AND delivered_at<=NOW()-INTERVAL '168 hours' AND fee_policy='private-buyer-business-seller-v1'
       AND NOT open_dispute AND NOT open_return AND COALESCE(refunded_total,0)=0
       AND COALESCE(payout_status,'') NOT IN ('paid','refund_pending','reversal_pending','test_no_payout')
       AND stripe_transfer_id IS NULL THEN GREATEST(COALESCE(seller_net,0),0) ELSE 0 END),0)::numeric eligible,
-    COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','refunded','delivered') AND NOT open_dispute AND NOT open_return
+    COALESCE(SUM(CASE WHEN status NOT IN ('cancelled','refunded') AND (status<>'delivered' OR delivered_at IS NULL OR delivered_at>NOW()-INTERVAL '168 hours') AND NOT open_dispute AND NOT open_return
       AND COALESCE(payout_status,'') NOT IN ('paid','refund_pending','reversal_pending','test_no_payout')
       AND stripe_transfer_id IS NULL THEN GREATEST(COALESCE(seller_net,0),0) ELSE 0 END),0)::numeric pending,
     COALESCE(SUM(CASE WHEN (open_dispute OR open_return OR payout_status IN ('refund_pending','reversal_pending'))
@@ -120,7 +120,7 @@ router.get("/dashboard/seller-metrics",async(req,res)=>{
  const views=Number(listings.views)||0,sales=Number(orders.sales)||0;
  res.setHeader("Cache-Control","private,no-store");
  res.json({listings,orders,promotions,salesPer100Views:views?Math.round(sales/views*10000)/100:0,
-   note:"Balances use order snapshots, not a Stripe bank balance: eligible means delivered and awaiting admin approval, pending means awaiting delivery, held means open disputes, returns or refund restrictions, transferred means sent to Stripe Connect. Sales per 100 views is an indicative ratio, not unique-buyer conversion. Promotion views occur during promotions but cannot be attributed to the promotion itself."});
+   note:"Balances use order snapshots, not a Stripe bank balance: eligible means the seven-day payout hold has elapsed, pending means awaiting delivery or the payout hold, held means open disputes, returns or refund restrictions, transferred means sent to Stripe Connect. Sales per 100 views is an indicative ratio, not unique-buyer conversion. Promotion views occur during promotions but cannot be attributed to the promotion itself."});
  }catch(e){console.error("Seller metrics error",e);res.status(500).json({error:"Could not load seller metrics"});}
 });
 export default router;
