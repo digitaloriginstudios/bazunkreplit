@@ -1,6 +1,7 @@
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import { getUncachableStripeClient } from "../stripeClient.js";
+import { assertPayoutHoldElapsed } from "./payoutHold.js";
 import { FEE_POLICY, minor } from "./marketplaceFees.js";
 
 /** Serialises settlement actions for the same Stripe payment. No automatic release. */
@@ -70,6 +71,8 @@ export async function releaseOrderPayout(id:string) {
     if(order.stripe_transfer_id)return {transferId:order.stripe_transfer_id,alreadyReleased:true,...reconciled};
     if(session.payment_intent.latest_charge?.disputed)throw new Error("Resolve the payment dispute before releasing payout.");
     if(order.status!=="delivered")throw new Error("Mark the order delivered before reviewing payout release.");
+    assertPayoutHoldElapsed(order.delivered_at);
+    if(session.livemode!==true)throw new Error("Test payments cannot release seller funds.");
     const open=(await tx.execute(sql`SELECT 1 FROM disputes WHERE order_id=${id} AND status NOT IN ('closed','resolved_no_action','resolved_refund') UNION ALL SELECT 1 FROM returns WHERE order_id=${id} AND status NOT IN ('closed','declined','refund_issued') LIMIT 1`)).rows;
     if(open.length)throw new Error("Resolve the open dispute or return before releasing payout.");
     if(reconciled.netMinor<=0)throw new Error("No seller proceeds remain to transfer.");
