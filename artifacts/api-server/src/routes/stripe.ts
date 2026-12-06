@@ -148,8 +148,17 @@ router.post("/stripe/sync-user", async (req, res) => {
 
 router.post("/stripe/checkout", async (req, res) => {
   try {
-    const { email, name, packageId, customAmount } = req.body;
-    if (!email) { res.status(400).json({ error: "email required" }); return; }
+    const {name, packageId, customAmount, attempt} = req.body;
+    const email = String(req.body.email ?? "").trim().toLowerCase();
+    if (!/^\S+@\S+\.\S+$/.test(email) || typeof attempt !== "string" || !/^[0-9a-f-]{36}$/.test(attempt)) {
+      res.status(400).json({error:"A valid email and payment reference are required."}); return;
+    }
+    const existing = (await db.execute(sql`SELECT email,params,created_at,session_id FROM web_checkout_attempts WHERE id=${attempt}`)).rows[0] as any;
+    if (existing) {
+      if (existing.email !== email || existing.params.metadata?.type !== "credits") throw new QuoteError("Payment reference is already in use.",409);
+      res.json(await resumeWebCheckout(attempt,existing));
+      return;
+    }
 
     let basePrice: number;
     let bonus: number;
@@ -178,21 +187,10 @@ router.post("/stripe/checkout", async (req, res) => {
     if (await isBanned(email)) { res.status(403).json({ error: "This account has been suspended.", banned: true }); return; }
     await storage.upsertUser(email, name);
 
-    const stripe = await getUncachableStripeClient();
-
-    let user = await storage.getUser(email);
-    let stripeCustomerId = user?.stripeCustomerId;
-
-    if (!stripeCustomerId) {
-      const customer = await stripe.customers.create({ email, name: name ?? undefined });
-      await storage.setStripeCustomerId(email, customer.id);
-      stripeCustomerId = customer.id;
-    }
-
     const origin = resolveOrigin(req);
 
-    const session = await stripe.checkout.sessions.create({
-      customer: stripeCustomerId,
+    const params = {
+      customer_email: email,
       client_reference_id: email,
       line_items: [
         {
@@ -207,9 +205,10 @@ router.post("/stripe/checkout", async (req, res) => {
           quantity: 1,
         },
       ],
-      mode: "payment",
+      mode: "payment" as const,
+      payment_intent_data:{metadata:{platform:"bazunk"}},
       metadata: {
-        email,
+        platform:"bazunk",type:"credits",email,
         totalCredits: totalCredits.toFixed(2),
         basePrice: basePrice.toFixed(2),
         bonusCredits: bonus.toFixed(2),
@@ -217,12 +216,14 @@ router.post("/stripe/checkout", async (req, res) => {
       },
       success_url: `${origin}/credits?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}/credits`,
-    });
-
-    res.json({ url: session.url });
+    };
+    await db.execute(sql`INSERT INTO web_checkout_attempts(id,email,params) VALUES(${attempt},${email},${JSON.stringify(params)}::jsonb) ON CONFLICT(id) DO NOTHING`);
+    const saved = (await db.execute(sql`SELECT email,params,created_at,session_id FROM web_checkout_attempts WHERE id=${attempt}`)).rows[0] as any;
+    if (saved.email !== email || saved.params.metadata?.type !== "credits") throw new QuoteError("Payment reference is already in use.",409);
+    res.json(await resumeWebCheckout(attempt,saved));
   } catch (err) {
     logger.error({ err }, "Failed to create checkout session");
-    res.status(500).json({ error: "Failed to create checkout session", message: String(err) });
+    res.status(err instanceof QuoteError ? err.status : 503).json({error:err instanceof QuoteError ? err.message : "Unable to start checkout. Try again shortly."});
   }
 });
 
@@ -266,7 +267,7 @@ router.post("/stripe/special-checkout", async(req,res)=>{
   }catch(err){logger.error({err},"Special sale checkout failed");res.status(409).json({error:err instanceof Error?err.message:"Checkout unavailable"});}
 });
 
-async function resumeCartCheckout(attempt:string, row:{params: import("stripe").default.Checkout.SessionCreateParams; created_at:Date; session_id:string|null}) {
+async function resumeWebCheckout(attempt:string, row:{params: import("stripe").default.Checkout.SessionCreateParams; created_at:Date; session_id:string|null}) {
   const stripe = await getUncachableStripeClient();
   if (!row.session_id && Date.now() - new Date(row.created_at).getTime() >= 23*60*60*1000) {
     throw new QuoteError("This payment needs reconciliation before you can retry.",409);
@@ -289,8 +290,8 @@ router.post("/stripe/checkout-cart", async (req, res) => {
     if (typeof attempt !== "string" || !/^[0-9a-f-]{36}$/.test(attempt)) throw new QuoteError("Refresh checkout to obtain a payment reference.");
     const previous = (await db.execute(sql`SELECT email,params,created_at,session_id FROM web_checkout_attempts WHERE id=${attempt}`)).rows[0] as any;
     if (previous) {
-      if (previous.email !== email) throw new QuoteError("Checkout already started with a different email.",409);
-      res.json(await resumeCartCheckout(attempt,previous));
+      if (previous.email !== email || previous.params.metadata?.type !== "cart") throw new QuoteError("Checkout already started with a different email.",409);
+      res.json(await resumeWebCheckout(attempt,previous));
       return;
     }
     // Credits and demo promo codes were never discounted by Stripe. Do not charge
@@ -341,8 +342,8 @@ router.post("/stripe/checkout-cart", async (req, res) => {
     const sessionParams = {customer_email:email,client_reference_id:email,line_items:lineItems,mode:"payment" as const,payment_intent_data:{metadata:{platform:"bazunk"}},metadata:{platform:"bazunk",email,type:"cart",shippingName,shippingLine1,shippingLine2:String(shipping?.line2??"").slice(0,200),shippingCity,shippingRegion:String(shipping?.region??"").slice(0,200),shippingPostcode,shippingCountry,shippingPhone:String(shipping?.phone??"").slice(0,100),feeQuoteId:snapshotId,feePolicy:quote.policy,chargeCurrency:"GBP",creditsApplied:"0",buyerProtectionFee:(quote.buyerProtectionMinor/100).toFixed(2),buyerProtectionPercent:String(quote.protectionPercent)},success_url:`${origin}/checkout?session_id={CHECKOUT_SESSION_ID}`,cancel_url:`${origin}/checkout`};
     await db.execute(sql`INSERT INTO web_checkout_attempts(id,email,params) VALUES(${attempt},${email},${JSON.stringify(sessionParams)}::jsonb) ON CONFLICT(id) DO NOTHING`);
     const saved = (await db.execute(sql`SELECT email,params,created_at,session_id FROM web_checkout_attempts WHERE id=${attempt}`)).rows[0] as any;
-    if (saved.email !== email) throw new QuoteError("Checkout already started with a different email.",409);
-    res.json(await resumeCartCheckout(attempt,saved));
+    if (saved.email !== email || saved.params.metadata?.type !== "cart") throw new QuoteError("Checkout already started with a different email.",409);
+    res.json(await resumeWebCheckout(attempt,saved));
 
   } catch(err) {
     logger.error({err},"Failed to create cart checkout session");
